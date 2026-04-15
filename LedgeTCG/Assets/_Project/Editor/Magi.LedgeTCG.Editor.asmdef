@@ -1,0 +1,21 @@
+{
+    "name": "Magi.LedgeTCG.Editor",
+    "rootNamespace": "Magi.LedgeTCG.Editor",
+    "references": [
+        "Magi.LedgeTCG",
+        "Magi.UnityTools",
+        "Magi.LedgeBoardGame",
+        "Unity.Nuget.Newtonsoft.Json"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
