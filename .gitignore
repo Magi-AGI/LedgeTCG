@@ -135,3 +135,4 @@ Thumbs.db
 
 # Local wiki importer credentials — reuse creds from magi-archive-mcp .env
 **/wiki.secret.json
+**/wiki.secret.json.meta

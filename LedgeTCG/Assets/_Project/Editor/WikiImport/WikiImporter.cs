@@ -13,7 +13,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         private const string CardResourcesRelPath = "Assets/_Project/Resources/Ledge/Cards";
         private const string KeywordResourcesRelPath = "Assets/_Project/Resources/Ledge/Keywords";
 
-        [MenuItem("LedgeTCG/Wiki/Import LG_Card + LG_Keyword")]
+        [MenuItem("Ledge/Wiki/Import LG_Card + LG_Keyword")]
         public static void ImportMenu()
         {
             _ = RunAsync();

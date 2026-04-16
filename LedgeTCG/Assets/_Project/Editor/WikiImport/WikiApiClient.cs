@@ -19,6 +19,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         {
             this.baseUrl = baseUrl.TrimEnd('/');
             http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("LedgeTCG-WikiImporter/1.0");
+            http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         }
 
         public async Task AuthenticateAsync(string username, string password, string role, CancellationToken ct)
@@ -37,7 +39,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             var text = await res.Content.ReadAsStringAsync();
             if (!res.IsSuccessStatusCode)
                 throw new InvalidOperationException(
-                    $"Auth failed ({(int)res.StatusCode}): {text}");
+                    $"Auth failed ({(int)res.StatusCode}) POST {baseUrl}/auth: {text}");
             var parsed = JsonConvert.DeserializeObject<AuthResponse>(text);
             if (parsed == null || string.IsNullOrEmpty(parsed.Token))
                 throw new InvalidOperationException($"Auth response missing token: {text}");

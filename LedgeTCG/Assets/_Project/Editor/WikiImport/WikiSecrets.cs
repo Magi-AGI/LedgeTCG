@@ -16,7 +16,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         public static string ExpectedPath =>
             Path.Combine(
                 Application.dataPath,
-                "_Project", "Scripts", "Editor", "WikiImport", FileName);
+                "_Project", "Editor", "WikiImport", FileName);
 
         public static WikiSecrets TryLoad(out string error)
         {
