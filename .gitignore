@@ -136,3 +136,9 @@ Thumbs.db
 # Local wiki importer credentials — reuse creds from magi-archive-mcp .env
 **/wiki.secret.json
 **/wiki.secret.json.meta
+
+# Wiki-imported ScriptableObjects — regenerated via Ledge/Wiki/Import menu.
+# Treated as a local cache while wiki content is still in design churn;
+# revisit once designs stabilize.
+**/Assets/_Project/Resources/Ledge/
+**/Assets/_Project/Resources/Ledge.meta
