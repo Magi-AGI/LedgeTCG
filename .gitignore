@@ -132,3 +132,6 @@ Thumbs.db
 
 # Unity crash-recovery scenes (auto-generated, per-machine)
 **/_Recovery/
+
+# Local wiki importer credentials — reuse creds from magi-archive-mcp .env
+**/wiki.secret.json

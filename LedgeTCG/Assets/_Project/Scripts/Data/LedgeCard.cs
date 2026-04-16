@@ -15,5 +15,6 @@ namespace Magi.LedgeTCG
         public List<LedgeKeyword> keywords = new();
         public Sprite art;
         public string wikiHash;
+        [TextArea(3, 20)] public string rawContent;
     }
 }
