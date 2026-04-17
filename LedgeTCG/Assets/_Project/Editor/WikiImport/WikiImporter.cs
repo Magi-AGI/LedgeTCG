@@ -48,6 +48,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                 int totalAll = Math.Max(1, totalCards + totalKeywords);
                 int done = 0;
                 int created = 0, updated = 0, skipped = 0;
+                var writtenCardPaths = new HashSet<string>();
+                var writtenKeywordPaths = new HashSet<string>();
 
                 foreach (var summary in cardSummaries)
                 {
@@ -57,7 +59,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                         $"[{done + 1}/{totalAll}] LG_Card: {summary.Name}",
                         (float)done / totalAll);
                     var detail = await client.GetCardAsync(summary.Name, cts.Token);
-                    var outcome = UpsertCard(detail);
+                    var outcome = UpsertCard(detail, writtenCardPaths);
                     CountOutcome(outcome, ref created, ref updated, ref skipped);
                     done++;
                 }
@@ -70,17 +72,21 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                         $"[{done + 1}/{totalAll}] LG_Keyword: {summary.Name}",
                         (float)done / totalAll);
                     var detail = await client.GetCardAsync(summary.Name, cts.Token);
-                    var outcome = UpsertKeyword(detail);
+                    var outcome = UpsertKeyword(detail, writtenKeywordPaths);
                     CountOutcome(outcome, ref created, ref updated, ref skipped);
                     done++;
                 }
+
+                int staleCards = ReconcileFolder<LedgeCard>(CardResourcesRelPath, writtenCardPaths);
+                int staleKeywords = ReconcileFolder<LedgeKeyword>(KeywordResourcesRelPath, writtenKeywordPaths);
 
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
                 Debug.Log(
                     $"[LedgeTCG] Wiki import complete: " +
                     $"{totalCards} cards + {totalKeywords} keywords. " +
-                    $"Created {created}, updated {updated}, unchanged {skipped}.");
+                    $"Created {created}, updated {updated}, unchanged {skipped}. " +
+                    $"Reconciled: deleted {staleCards} stale Card assets, {staleKeywords} stale Keyword assets.");
             }
             catch (Exception ex)
             {
@@ -95,9 +101,10 @@ namespace Magi.LedgeTCG.Editor.WikiImport
 
         private enum UpsertOutcome { Created, Updated, Unchanged }
 
-        private static UpsertOutcome UpsertCard(CardDetail detail)
+        private static UpsertOutcome UpsertCard(CardDetail detail, HashSet<string> writtenPaths)
         {
             var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
+            writtenPaths.Add(assetPath);
             var existing = AssetDatabase.LoadAssetAtPath<LedgeCard>(assetPath);
             if (existing != null)
             {
@@ -116,9 +123,10 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             return UpsertOutcome.Created;
         }
 
-        private static UpsertOutcome UpsertKeyword(CardDetail detail)
+        private static UpsertOutcome UpsertKeyword(CardDetail detail, HashSet<string> writtenPaths)
         {
             var assetPath = $"{KeywordResourcesRelPath}/{Sanitize(detail.Name)}.asset";
+            writtenPaths.Add(assetPath);
             var existing = AssetDatabase.LoadAssetAtPath<LedgeKeyword>(assetPath);
             if (existing != null)
             {
@@ -135,6 +143,22 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             created.rawContent = detail.Content;
             AssetDatabase.CreateAsset(created, assetPath);
             return UpsertOutcome.Created;
+        }
+
+        /// Deletes assets of type T under folderRel whose paths are not in writtenPaths.
+        /// Only runs after a successful full fetch so partial failures do not cause false deletes.
+        private static int ReconcileFolder<T>(string folderRel, HashSet<string> writtenPaths)
+            where T : UnityEngine.Object
+        {
+            int deleted = 0;
+            var guids = AssetDatabase.FindAssets($"t:{typeof(T).Name}", new[] { folderRel });
+            foreach (var guid in guids)
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                if (writtenPaths.Contains(path)) continue;
+                if (AssetDatabase.DeleteAsset(path)) deleted++;
+            }
+            return deleted;
         }
 
         private static void CountOutcome(UpsertOutcome o, ref int created, ref int updated, ref int skipped)
