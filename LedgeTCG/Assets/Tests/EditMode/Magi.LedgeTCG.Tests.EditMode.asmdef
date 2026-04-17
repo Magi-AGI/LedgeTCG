@@ -6,6 +6,7 @@
         "Magi.LedgeTCG.Editor",
         "Magi.LedgeBoardGame",
         "Magi.UnityTools",
+        "Unity.TextMeshPro",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

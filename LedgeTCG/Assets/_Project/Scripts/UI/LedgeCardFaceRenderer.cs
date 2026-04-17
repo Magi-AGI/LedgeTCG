@@ -29,11 +29,13 @@ namespace Magi.LedgeTCG.UI
         public const float CardWorldHeight = LedgeCardView.HeightUnits;
 
         private Canvas canvas;
+        private Sprite artSprite;
         private readonly List<Texture2D> ownedTextures = new();
+        private readonly List<Sprite> ownedSprites = new();
 
         public RectTransform CardRoot { get; private set; }
 
-        public void Render(string bakedHtml)
+        public void Render(string bakedHtml, Sprite art = null)
         {
             if (string.IsNullOrEmpty(bakedHtml))
                 throw new ArgumentException("bakedHtml is empty", nameof(bakedHtml));
@@ -43,6 +45,7 @@ namespace Magi.LedgeTCG.UI
                 ?? throw new InvalidOperationException(
                     "Baked HTML does not contain a .lg-card root");
 
+            artSprite = art;
             BuildCanvas();
             BuildCardRoot(cardNode);
         }
@@ -115,7 +118,14 @@ namespace Magi.LedgeTCG.UI
         {
             var artbox = CreateImage("Artbox", CardRoot, RectFromTop(36, 260),
                 color: new Color(0.88f, 0.88f, 0.88f, 1f));
-            artbox.GetComponent<Image>().raycastTarget = false;
+            var image = artbox.GetComponent<Image>();
+            image.raycastTarget = false;
+            if (artSprite != null)
+            {
+                image.sprite = artSprite;
+                image.color = Color.white;
+                image.preserveAspect = true;
+            }
         }
 
         private void BuildTextbg(HtmlNode node)
@@ -491,7 +501,9 @@ namespace Magi.LedgeTCG.UI
             tex.SetPixels(pixels);
             tex.Apply();
             ownedTextures.Add(tex);
-            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            var sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            ownedSprites.Add(sprite);
+            return sprite;
         }
 
         private static Color SampleGradient(List<GradientStop> stops, float t)
@@ -514,6 +526,9 @@ namespace Magi.LedgeTCG.UI
 
         private void OnDestroy()
         {
+            foreach (var sprite in ownedSprites)
+                if (sprite != null) Destroy(sprite);
+            ownedSprites.Clear();
             foreach (var tex in ownedTextures)
                 if (tex != null) Destroy(tex);
             ownedTextures.Clear();

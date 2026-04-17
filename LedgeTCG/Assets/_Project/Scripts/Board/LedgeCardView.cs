@@ -38,7 +38,7 @@ namespace Magi.LedgeTCG
             if (data != null && !string.IsNullOrEmpty(data.bakedHtml))
             {
                 faceRenderer = gameObject.AddComponent<LedgeCardFaceRenderer>();
-                faceRenderer.Render(data.bakedHtml);
+                faceRenderer.Render(data.bakedHtml, data.art);
                 return;
             }
 
