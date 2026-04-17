@@ -22,6 +22,8 @@ namespace Magi.LedgeTCG
 
         public int ActivePlayerIndex { get; private set; }
         public int TurnNumber { get; private set; }
+        public LedgeTurnStep TurnStep { get; private set; }
+        public LedgeResolutionQueue ResolutionQueue { get; } = new();
 
         public LedgePlayer ActivePlayer => players[ActivePlayerIndex];
 
@@ -142,5 +144,7 @@ namespace Magi.LedgeTCG
                 throw new ArgumentOutOfRangeException(nameof(index));
             ActivePlayerIndex = index;
         }
+
+        public void SetTurnStep(LedgeTurnStep step) => TurnStep = step;
     }
 }
