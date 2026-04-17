@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Magi.LedgeBoardGame.Models;
 
 namespace Magi.LedgeTCG
 {
@@ -11,13 +13,18 @@ namespace Magi.LedgeTCG
     public static class LedgeRules
     {
         /// Validates the action against the current state and applies
-        /// it. Throws InvalidOperationException on a wrong-player or
-        /// otherwise illegal action; throws NotSupportedException on
-        /// an action kind the current milestone does not handle.
+        /// it. Throws InvalidOperationException on a wrong-player,
+        /// wrong-step, or otherwise illegal action; throws
+        /// NotSupportedException on an action kind the current
+        /// milestone does not handle. After every successful action,
+        /// re-checks the win condition and stamps WinnerIndex on the
+        /// state if exactly one player is still standing.
         public static void Apply(LedgeGameState state, LedgeAction action)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
             if (action == null) throw new ArgumentNullException(nameof(action));
+            if (state.IsGameOver)
+                throw new InvalidOperationException("Game is over; no further actions accepted");
 
             if (action.PlayerIndex != state.ActivePlayerIndex)
                 throw new InvalidOperationException(
@@ -28,10 +35,18 @@ namespace Magi.LedgeTCG
                 case LedgePassAction:
                     ApplyPass(state);
                     break;
+                case LedgePlayCardAction play:
+                    ApplyPlayCard(state, play);
+                    break;
+                case LedgeMoveEnergyAction move:
+                    ApplyMoveEnergy(state, move);
+                    break;
                 default:
                     throw new NotSupportedException(
                         $"Action kind {action.GetType().Name} is not handled yet");
             }
+
+            CheckWinCondition(state);
         }
 
         private static void ApplyPass(LedgeGameState state)
@@ -43,6 +58,71 @@ namespace Magi.LedgeTCG
             }
             state.SetTurnStep(LedgeTurnStep.CardPlacement);
             state.AdvanceTurn();
+        }
+
+        private static void ApplyPlayCard(LedgeGameState state, LedgePlayCardAction action)
+        {
+            if (state.TurnStep != LedgeTurnStep.CardPlacement)
+                throw new InvalidOperationException(
+                    $"PlayCard is only legal during CardPlacement (current step: {state.TurnStep})");
+
+            var player = state.ActivePlayer;
+            if (!player.Hand.Contains(action.CardId))
+                throw new InvalidOperationException(
+                    $"Card {action.CardId} is not in player {player.Index}'s hand");
+
+            var zone = state.ZoneOf(player.Index);
+            if (action.TargetPosition.ZoneId != zone.Index)
+                throw new InvalidOperationException(
+                    $"Card must be played into the active player's zone {zone.Index}; target was zone {action.TargetPosition.ZoneId}");
+
+            var space = state.GetSpaceAt(action.TargetPosition);
+            if (!space.Cards.IsEmpty)
+                throw new InvalidOperationException(
+                    $"Target space ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is already occupied");
+
+            var cardState = new LedgeCardState(
+                action.CardId,
+                LedgeOrientation.FaceDownUpright,
+                action.TargetPosition,
+                stackIndex: 0);
+            state.PlaceCard(cardState);
+            player.Hand.Remove(action.CardId);
+        }
+
+        private static void ApplyMoveEnergy(LedgeGameState state, LedgeMoveEnergyAction action)
+        {
+            if (state.TurnStep != LedgeTurnStep.EnergyPlacement)
+                throw new InvalidOperationException(
+                    $"MoveEnergy is only legal during EnergyPlacement (current step: {state.TurnStep})");
+
+            var space = state.GetSpaceAt(action.TargetPosition);
+            if (!space.IsOccupied)
+                throw new InvalidOperationException(
+                    $"Energy can only be placed on an occupied hex; target ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is empty");
+
+            space.Energy.ResolveEntry(action.Tone, 1);
+        }
+
+        /// Last-player-standing win check. Core cards are placed on
+        /// the grid at match setup (they never start in hand or deck),
+        /// so "alive" reduces to: the core is currently registered in
+        /// state.CardStates. Sent to discard or otherwise removed → that
+        /// player is out. Players without a CoreCardId opt out of the
+        /// rule; if no player has one, no winner is ever stamped.
+        private static void CheckWinCondition(LedgeGameState state)
+        {
+            var alive = new List<int>(state.Players.Count);
+            bool anyConfigured = false;
+            for (int i = 0; i < state.Players.Count; i++)
+            {
+                var p = state.Players[i];
+                if (!p.CoreCardId.HasValue) { alive.Add(i); continue; }
+                anyConfigured = true;
+                if (state.CardStates.ContainsKey(p.CoreCardId.Value)) alive.Add(i);
+            }
+            if (!anyConfigured) return;
+            if (alive.Count == 1) state.SetWinner(alive[0]);
         }
     }
 }

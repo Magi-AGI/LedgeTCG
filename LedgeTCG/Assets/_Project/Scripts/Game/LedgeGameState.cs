@@ -24,6 +24,8 @@ namespace Magi.LedgeTCG
         public int TurnNumber { get; private set; }
         public LedgeTurnStep TurnStep { get; private set; }
         public LedgeResolutionQueue ResolutionQueue { get; } = new();
+        public int? WinnerIndex { get; private set; }
+        public bool IsGameOver => WinnerIndex.HasValue;
 
         public LedgePlayer ActivePlayer => players[ActivePlayerIndex];
 
@@ -146,5 +148,12 @@ namespace Magi.LedgeTCG
         }
 
         public void SetTurnStep(LedgeTurnStep step) => TurnStep = step;
+
+        public void SetWinner(int playerIndex)
+        {
+            if (playerIndex < 0 || playerIndex >= players.Count)
+                throw new ArgumentOutOfRangeException(nameof(playerIndex));
+            WinnerIndex = playerIndex;
+        }
     }
 }

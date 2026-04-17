@@ -11,6 +11,7 @@ namespace Magi.LedgeTCG
         public List<LedgeCardId> Deck { get; } = new();
         public List<LedgeCardId> Hand { get; } = new();
         public List<LedgeCardId> Discard { get; } = new();
+        public LedgeCardId? CoreCardId { get; set; }
 
         public LedgePlayer(int index, string displayName)
         {
