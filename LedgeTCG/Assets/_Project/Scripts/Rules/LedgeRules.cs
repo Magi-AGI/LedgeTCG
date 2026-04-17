@@ -12,6 +12,19 @@ namespace Magi.LedgeTCG
     /// than returning a new instance.
     public static class LedgeRules
     {
+        /// Runs the once-per-match "turn begins" ritual for the active
+        /// player. Draws one card if the current step is CardPlacement —
+        /// scenarios that start mid-turn in EnergyPlacement skip the
+        /// draw, matching the "draw happens before CP" model. Empty
+        /// deck is a silent no-op (fatigue TODO).
+        public static void StartMatch(LedgeGameState state)
+        {
+            if (state == null) throw new ArgumentNullException(nameof(state));
+            if (state.IsGameOver) return;
+            if (state.TurnStep == LedgeTurnStep.CardPlacement)
+                DrawForActivePlayer(state);
+        }
+
         /// Validates the action against the current state and applies
         /// it. Throws InvalidOperationException on a wrong-player,
         /// wrong-step, or otherwise illegal action; throws
@@ -60,6 +73,14 @@ namespace Magi.LedgeTCG
             state.SetTurnStep(LedgeTurnStep.CardPlacement);
             state.GrantEnergyBudget(0, 0);
             state.AdvanceTurn();
+            DrawForActivePlayer(state);
+        }
+
+        private static void DrawForActivePlayer(LedgeGameState state)
+        {
+            // Empty deck is a graceful no-op for now; fatigue /
+            // deck-out-loss is deferred until the design spells it out.
+            state.TryDrawCard(state.ActivePlayerIndex, out _);
         }
 
         private static void ApplyPlayCard(LedgeGameState state, LedgePlayCardAction action)

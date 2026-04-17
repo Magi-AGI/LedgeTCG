@@ -58,6 +58,7 @@ namespace Magi.LedgeTCG
                 : BuildDefault();
             BuildZoneViews();
             SeatOnGridCards(catalog);
+            LedgeRules.StartMatch(state);
         }
 
         private Dictionary<LedgeCardId, LedgeCard> BuildDefault()
