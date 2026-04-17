@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Magi.LedgeTCG
 {
@@ -19,7 +20,7 @@ namespace Magi.LedgeTCG
         [Tooltip("Placeholder cards spawned on each zone. If empty, a single grey card per zone is created.")]
         public List<LedgeCard> StarterCards = new();
 
-        [Header("Dev Input (legacy Input Manager)")]
+        [Header("Dev Input (Unity Input System)")]
         public bool EnableDevInput = true;
 
         private LedgeGameState state;
@@ -118,23 +119,25 @@ namespace Magi.LedgeTCG
         private void Update()
         {
             if (!EnableDevInput || activeCardIndex < 0) return;
+            var kb = Keyboard.current;
+            if (kb == null) return;
             var id = cardOrder[activeCardIndex];
             if (!state.TryGetCardState(id, out var cs)) return;
 
             bool stateChanged = false;
 
-            if (Input.GetKeyDown(KeyCode.Space)) { cs.Flip(); stateChanged = true; }
-            if (Input.GetKeyDown(KeyCode.R)) { cs.RotateClockwise(); stateChanged = true; }
-            if (Input.GetKeyDown(KeyCode.Q)) { cs.RotateCounterClockwise(); stateChanged = true; }
+            if (kb.spaceKey.wasPressedThisFrame) { cs.Flip(); stateChanged = true; }
+            if (kb.rKey.wasPressedThisFrame) { cs.RotateClockwise(); stateChanged = true; }
+            if (kb.qKey.wasPressedThisFrame) { cs.RotateCounterClockwise(); stateChanged = true; }
 
             int dc = 0, dr = 0;
-            if (Input.GetKeyDown(KeyCode.D)) dc = 1;
-            else if (Input.GetKeyDown(KeyCode.A)) dc = -1;
-            if (Input.GetKeyDown(KeyCode.W)) dr = 1;
-            else if (Input.GetKeyDown(KeyCode.S)) dr = -1;
+            if (kb.dKey.wasPressedThisFrame) dc = 1;
+            else if (kb.aKey.wasPressedThisFrame) dc = -1;
+            if (kb.wKey.wasPressedThisFrame) dr = 1;
+            else if (kb.sKey.wasPressedThisFrame) dr = -1;
             if ((dc != 0 || dr != 0) && TryStepActive(id, cs, dc, dr)) stateChanged = true;
 
-            if (Input.GetKeyDown(KeyCode.Tab)) CycleActive();
+            if (kb.tabKey.wasPressedThisFrame) CycleActive();
 
             if (stateChanged) AnimateAllViews();
         }
