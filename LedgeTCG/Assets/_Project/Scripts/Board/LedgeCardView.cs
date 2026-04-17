@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Magi.LedgeBoardGame.Models;
+using Magi.LedgeTCG.UI;
 using TMPro;
 using UnityEngine;
 
@@ -17,6 +18,7 @@ namespace Magi.LedgeTCG
         public LedgeCardId Id { get; private set; }
 
         private TextMeshPro nameLabel;
+        private LedgeCardFaceRenderer faceRenderer;
         private Coroutine activeTween;
         private readonly List<Material> ownedMaterials = new();
 
@@ -32,6 +34,13 @@ namespace Magi.LedgeTCG
                 new Vector3(0f, 0.001f, 0f), faceColor, shader);
             BuildFaceQuad("Back", Quaternion.FromToRotation(Vector3.forward, Vector3.down),
                 new Vector3(0f, -0.001f, 0f), backColor, shader);
+
+            if (data != null && !string.IsNullOrEmpty(data.bakedHtml))
+            {
+                faceRenderer = gameObject.AddComponent<LedgeCardFaceRenderer>();
+                faceRenderer.Render(data.bakedHtml);
+                return;
+            }
 
             var labelGo = new GameObject("NameLabel");
             labelGo.transform.SetParent(transform, false);
