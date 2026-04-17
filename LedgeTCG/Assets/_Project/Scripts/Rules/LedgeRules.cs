@@ -59,7 +59,22 @@ namespace Magi.LedgeTCG
                         $"Action kind {action.GetType().Name} is not handled yet");
             }
 
+            DrainResolutionQueue(state);
             CheckWinCondition(state);
+        }
+
+        /// Drains the state's ResolutionQueue in FIFO order, executing
+        /// each queued item against the live state. Called once at the
+        /// tail of Apply so each high-level action leaves the queue
+        /// empty — the win check downstream always sees the post-
+        /// resolution state.
+        private static void DrainResolutionQueue(LedgeGameState state)
+        {
+            while (!state.ResolutionQueue.IsEmpty)
+            {
+                var item = state.ResolutionQueue.Dequeue();
+                item.Execute(state);
+            }
         }
 
         private static void ApplyPass(LedgeGameState state)
@@ -145,10 +160,12 @@ namespace Magi.LedgeTCG
 
         /// Physical-mode destruction (V1): after any energy mutation on a
         /// space, every card whose Light threshold is at-or-below the
-        /// space's current DarkCount is destroyed to its owner's discard.
-        /// Snapshot the space's card ids before mutation because removal
-        /// rewrites the stack. When at least one card breaches, the
-        /// space's energy clears in a single reset event (not gradual).
+        /// space's current DarkCount is enqueued for destruction to its
+        /// owner's discard. Snapshot the space's card ids from the
+        /// pre-destruction stack because drain-time removal rewrites it.
+        /// When at least one card breaches, the space's energy clears
+        /// in a single reset event (not gradual). Actual RemoveCard +
+        /// Discard mutations run when LedgeRules.Apply drains the queue.
         private static void ResolveThresholdDestruction(LedgeGameState state, LedgeHexSpace space)
         {
             if (space.Cards.IsEmpty) return;
@@ -168,12 +185,7 @@ namespace Magi.LedgeTCG
             if (destroyed == null) return;
 
             foreach (var id in destroyed)
-            {
-                var cs = state.GetCardState(id);
-                var owner = state.Players[cs.OwnerIndex];
-                state.RemoveCard(id);
-                owner.Discard.Add(id);
-            }
+                state.ResolutionQueue.Enqueue(new LedgeDestroyCardEvent(id));
             space.Energy.SetCount(Tone.Light, 0);
             space.Energy.SetCount(Tone.Dark, 0);
             space.Energy.BottomTone = null;
