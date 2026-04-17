@@ -9,23 +9,44 @@ namespace Magi.LedgeTCG
     /// through LedgeGameState (PlaceCard/MoveCard/RemoveCard) to keep the
     /// per-space LedgeCardStack, the dictionary registry, and StackIndex
     /// coherent. Axis 1 is pure per-card and may be mutated directly.
+    ///
+    /// OwnerIndex identifies the player who owns this card — destruction
+    /// routes to that player's Discard regardless of whose zone the card
+    /// is standing on. Light/Dark carry the card's threshold stats (see
+    /// wiki damage model): Light is the destruction threshold breached by
+    /// space.DarkCount; Dark is the create/restore threshold (V1 unused).
     public sealed class LedgeCardState
     {
         public LedgeCardId Id { get; }
+        public int OwnerIndex { get; }
         public LedgeOrientation Orientation { get; private set; }
         public LedgePosition Position { get; private set; }
         public int StackIndex { get; private set; }
+        public int Light { get; }
+        public int Dark { get; }
 
         public LedgeCardState(
             LedgeCardId id,
+            int ownerIndex,
             LedgeOrientation orientation,
             LedgePosition position,
-            int stackIndex)
+            int stackIndex,
+            int light = 0,
+            int dark = 0)
         {
+            if (ownerIndex < 0)
+                throw new System.ArgumentOutOfRangeException(nameof(ownerIndex));
+            if (light < 0)
+                throw new System.ArgumentOutOfRangeException(nameof(light));
+            if (dark < 0)
+                throw new System.ArgumentOutOfRangeException(nameof(dark));
             Id = id;
+            OwnerIndex = ownerIndex;
             Orientation = orientation;
             Position = position;
             StackIndex = stackIndex;
+            Light = light;
+            Dark = dark;
         }
 
         public void SetOrientation(LedgeOrientation orientation) => Orientation = orientation;

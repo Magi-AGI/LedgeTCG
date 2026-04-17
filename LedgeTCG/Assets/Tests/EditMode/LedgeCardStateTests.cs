@@ -7,6 +7,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         private static LedgeCardState MakeState() =>
             new LedgeCardState(
                 id: new LedgeCardId(7),
+                ownerIndex: 0,
                 orientation: LedgeOrientation.FaceUpUpright,
                 position: new LedgePosition(0, 4),
                 stackIndex: 0);

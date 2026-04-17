@@ -91,6 +91,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = StateWithAliceCardOnBoard();
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200),
+                ownerIndex: 1,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(1, 4),
                 stackIndex: 0));

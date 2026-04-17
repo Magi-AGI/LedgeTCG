@@ -12,6 +12,16 @@ namespace Magi.LedgeTCG
         public Tone primaryTone;
         public Tone secondaryTone;
         public int scale;
+        /// Destruction threshold: when a card's hex-space accumulates
+        /// DarkCount >= light, this card is destroyed to its owner's
+        /// discard. High light = tougher, NOT healthier — the wiki's
+        /// inversion. 0 means "no threshold set" (treated as
+        /// indestructible-by-threshold during V1 import gaps).
+        public int light;
+        /// Create/restore threshold (deferred past V1): LightCount >= dark
+        /// on a space will summon/restore this card. Kept here so wiki
+        /// import can already populate the value.
+        public int dark;
         public List<LedgeKeyword> keywords = new();
         public Sprite art;
         public string wikiHash;

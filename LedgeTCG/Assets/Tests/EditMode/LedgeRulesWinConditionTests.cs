@@ -19,11 +19,13 @@ namespace Magi.LedgeTCG.Tests.EditMode
             s.AddZone(new LedgeZone(1, 1, 3, 3));
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(100),
+                ownerIndex: 0,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(0, 4),
                 stackIndex: 0));
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200),
+                ownerIndex: 1,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(1, 4),
                 stackIndex: 0));
@@ -114,6 +116,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             s.AddZone(new LedgeZone(1, 1, 3, 3));
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200),
+                ownerIndex: 1,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(1, 4),
                 stackIndex: 0));
@@ -135,6 +138,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             s.AddZone(new LedgeZone(1, 1, 3, 3));
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200),
+                ownerIndex: 1,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(1, 4),
                 stackIndex: 0));

@@ -75,15 +75,24 @@ namespace Magi.LedgeTCG
 
         private void SeatDefaultCore(int playerIndex, LedgeCardId cardId)
         {
+            var data = GetCoreData(playerIndex);
+            int light = data != null ? data.light : 0;
+            int dark = data != null ? data.dark : 0;
             var cardState = new LedgeCardState(
                 cardId,
+                playerIndex,
                 LedgeOrientation.FaceUpUpright,
                 new LedgePosition(playerIndex, CoreSpaceId),
-                stackIndex: 0);
+                stackIndex: 0,
+                light,
+                dark);
             state.PlaceCard(cardState);
             playerCoreIds[playerIndex] = cardId;
-            var data = GetCoreData(playerIndex);
-            if (data != null) catalog[cardId] = data;
+            if (data != null)
+            {
+                catalog[cardId] = data;
+                state.RegisterCardStats(cardId, data.light, data.dark);
+            }
         }
 
         private void BuildFromScenario()

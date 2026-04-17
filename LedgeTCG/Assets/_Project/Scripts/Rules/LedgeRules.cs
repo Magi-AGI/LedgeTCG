@@ -104,11 +104,20 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"Target space ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is already occupied");
 
+            int light = 0, dark = 0;
+            if (state.TryGetCardStats(action.CardId, out var stats))
+            {
+                light = stats.Light;
+                dark = stats.Dark;
+            }
             var cardState = new LedgeCardState(
                 action.CardId,
+                player.Index,
                 LedgeOrientation.FaceDownUpright,
                 action.TargetPosition,
-                stackIndex: 0);
+                stackIndex: 0,
+                light,
+                dark);
             state.PlaceCard(cardState);
             player.Hand.Remove(action.CardId);
         }
@@ -131,7 +140,49 @@ namespace Magi.LedgeTCG
 
             state.ConsumeEnergyBudget(action.Tone);
             space.Energy.ResolveEntry(action.Tone, 1);
+            ResolveThresholdDestruction(state, space);
         }
+
+        /// Physical-mode destruction (V1): after any energy mutation on a
+        /// space, every card whose Light threshold is at-or-below the
+        /// space's current DarkCount is destroyed to its owner's discard.
+        /// Snapshot the space's card ids before mutation because removal
+        /// rewrites the stack. When at least one card breaches, the
+        /// space's energy clears in a single reset event (not gradual).
+        private static void ResolveThresholdDestruction(LedgeGameState state, LedgeHexSpace space)
+        {
+            if (space.Cards.IsEmpty) return;
+            int darkCount = space.Energy.DarkCount;
+            if (darkCount <= 0) return;
+
+            List<LedgeCardId> destroyed = null;
+            for (int i = 0; i < space.Cards.Count; i++)
+            {
+                var id = space.Cards[i];
+                if (!state.TryGetCardState(id, out var cs)) continue;
+                if (cs.Light <= 0) continue;
+                if (darkCount < cs.Light) continue;
+                if (!CanBeDestroyed(cs, state)) continue;
+                (destroyed ??= new List<LedgeCardId>()).Add(id);
+            }
+            if (destroyed == null) return;
+
+            foreach (var id in destroyed)
+            {
+                var cs = state.GetCardState(id);
+                var owner = state.Players[cs.OwnerIndex];
+                state.RemoveCard(id);
+                owner.Discard.Add(id);
+            }
+            space.Energy.SetCount(Tone.Light, 0);
+            space.Energy.SetCount(Tone.Dark, 0);
+            space.Energy.BottomTone = null;
+        }
+
+        /// Destructibility hook. V1 is open — every card is destructible.
+        /// Future keywords (Indestructible, Fortitude, …) plug in here
+        /// without reshaping the breach flow.
+        private static bool CanBeDestroyed(LedgeCardState card, LedgeGameState state) => true;
 
         /// Last-player-standing win check. A player is alive while
         /// their core card is reachable — on the grid, in hand, or in

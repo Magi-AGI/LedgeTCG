@@ -15,10 +15,12 @@ namespace Magi.LedgeTCG
         private readonly List<LedgePlayer> players = new();
         private readonly List<LedgeZone> zones = new();
         private readonly Dictionary<LedgeCardId, LedgeCardState> cardStates = new();
+        private readonly Dictionary<LedgeCardId, LedgeCardStats> cardStats = new();
 
         public IReadOnlyList<LedgePlayer> Players => players;
         public IReadOnlyList<LedgeZone> Zones => zones;
         public IReadOnlyDictionary<LedgeCardId, LedgeCardState> CardStates => cardStates;
+        public IReadOnlyDictionary<LedgeCardId, LedgeCardStats> CardStats => cardStats;
 
         public int ActivePlayerIndex { get; private set; }
         public int TurnNumber { get; private set; }
@@ -83,6 +85,20 @@ namespace Magi.LedgeTCG
             cardStates.TryGetValue(id, out state);
 
         public LedgeCardState GetCardState(LedgeCardId id) => cardStates[id];
+
+        /// Pre-registers a card's threshold stats so the rules engine can
+        /// seed Light/Dark onto a LedgeCardState when a card transitions
+        /// from hand to grid via PlayCard. Scenarios register this at
+        /// build time for every card they introduce.
+        public void RegisterCardStats(LedgeCardId id, int light, int dark)
+        {
+            if (light < 0) throw new ArgumentOutOfRangeException(nameof(light));
+            if (dark < 0) throw new ArgumentOutOfRangeException(nameof(dark));
+            cardStats[id] = new LedgeCardStats(light, dark);
+        }
+
+        public bool TryGetCardStats(LedgeCardId id, out LedgeCardStats stats) =>
+            cardStats.TryGetValue(id, out stats);
 
         /// Place a card on the grid. Pushes onto the target space's stack
         /// (top by default), rewrites the card's StackIndex to match, and

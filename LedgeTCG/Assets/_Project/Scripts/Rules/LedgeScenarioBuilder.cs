@@ -69,6 +69,7 @@ namespace Magi.LedgeTCG
                     if (card != null)
                     {
                         catalog[id] = card;
+                        state.RegisterCardStats(id, card.light, card.dark);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
                     }
@@ -87,6 +88,7 @@ namespace Magi.LedgeTCG
                     if (card != null)
                     {
                         catalog[id] = card;
+                        state.RegisterCardStats(id, card.light, card.dark);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
                     }
@@ -101,16 +103,22 @@ namespace Magi.LedgeTCG
                         $"PrePlacedCard ownerIndex {pp.ownerIndex} is out of range");
 
                 var id = new LedgeCardId(nextId++);
+                int light = pp.card != null ? pp.card.light : 0;
+                int dark = pp.card != null ? pp.card.dark : 0;
                 var cs = new LedgeCardState(
                     id,
+                    pp.ownerIndex,
                     pp.orientation,
                     new LedgePosition(pp.zoneId, pp.spaceId),
-                    stackIndex: 0);
+                    stackIndex: 0,
+                    light,
+                    dark);
                 state.PlaceCard(cs);
                 allIds.Add(id);
                 if (pp.card != null)
                 {
                     catalog[id] = pp.card;
+                    state.RegisterCardStats(id, pp.card.light, pp.card.dark);
                     if (!perPlayerFirstId[pp.ownerIndex].ContainsKey(pp.card))
                         perPlayerFirstId[pp.ownerIndex][pp.card] = id;
                 }
@@ -136,11 +144,15 @@ namespace Magi.LedgeTCG
                 var coreId = new LedgeCardId(nextId++);
                 state.PlaceCard(new LedgeCardState(
                     coreId,
+                    i,
                     LedgeOrientation.FaceUpUpright,
                     new LedgePosition(i, centreSpace),
-                    stackIndex: 0));
+                    stackIndex: 0,
+                    pc.coreCard.light,
+                    pc.coreCard.dark));
                 state.Players[i].CoreCardId = coreId;
                 catalog[coreId] = pc.coreCard;
+                state.RegisterCardStats(coreId, pc.coreCard.light, pc.coreCard.dark);
                 allIds.Add(coreId);
             }
 
