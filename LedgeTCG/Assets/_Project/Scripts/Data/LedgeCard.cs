@@ -17,11 +17,13 @@ namespace Magi.LedgeTCG
         /// discard. High light = tougher, NOT healthier — the wiki's
         /// inversion. 0 means "no threshold set" (treated as
         /// indestructible-by-threshold during V1 import gaps).
-        public int light;
+        /// Stored as long because printed values carry K/M/B suffixes
+        /// up to ~9B, which overflows int.
+        public long light;
         /// Create/restore threshold (deferred past V1): LightCount >= dark
         /// on a space will summon/restore this card. Kept here so wiki
         /// import can already populate the value.
-        public int dark;
+        public long dark;
         public List<LedgeKeyword> keywords = new();
         public Sprite art;
         public string wikiHash;

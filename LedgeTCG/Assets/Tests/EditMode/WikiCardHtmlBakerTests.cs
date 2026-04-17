@@ -100,5 +100,30 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.That(baked, Does.Not.Contain("lg-card-color-warn"),
                 "Dau alone is a valid combo — no warning should appear");
         }
+
+        [Test]
+        public void WildGrove_threshold_parse_yields_long_values_from_K_notation()
+        {
+            // Fixture prints "2K" for both .lg-card-light and .lg-card-dark.
+            // Parser must expand K → 1e3 and round into long so the SO can
+            // carry values that overflow int (realistic upper bound ~9B).
+            var ok = WikiCardHtmlBaker.TryParsePrintedThresholds(
+                LoadFixture(), out var light, out var dark);
+            Assert.IsTrue(ok, "Both thresholds present in fixture");
+            Assert.AreEqual(2000L, light);
+            Assert.AreEqual(2000L, dark);
+        }
+
+        [Test]
+        public void Threshold_parse_returns_false_when_selectors_missing()
+        {
+            const string noThresholds =
+                "<div class=\"lg-card\"><div class=\"lg-card-name\">X</div></div>";
+            var ok = WikiCardHtmlBaker.TryParsePrintedThresholds(
+                noThresholds, out var light, out var dark);
+            Assert.IsFalse(ok);
+            Assert.AreEqual(0L, light);
+            Assert.AreEqual(0L, dark);
+        }
     }
 }

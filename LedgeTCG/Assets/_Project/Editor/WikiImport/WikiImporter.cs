@@ -66,6 +66,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                     bool hashUnchanged = existing != null && existing.wikiHash == detail.UpdatedAt;
                     bool hasBaked = existing != null && !string.IsNullOrEmpty(existing.bakedHtml);
                     string bakedHtml = null;
+                    long? parsedLight = null;
+                    long? parsedDark = null;
                     if (!hashUnchanged || !hasBaked)
                     {
                         try
@@ -73,6 +75,12 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                             var rendered = await client.GetCardAsync(
                                 summary.Name, rendered: true, cts.Token);
                             bakedHtml = WikiCardHtmlBaker.BakeCardHtml(rendered.Content);
+                            if (WikiCardHtmlBaker.TryParsePrintedThresholds(
+                                    rendered.Content, out var lv, out var dv))
+                            {
+                                parsedLight = lv;
+                                parsedDark = dv;
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -83,7 +91,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                         }
                     }
 
-                    var outcome = UpsertCard(detail, bakedHtml, writtenCardPaths);
+                    var outcome = UpsertCard(
+                        detail, bakedHtml, parsedLight, parsedDark, writtenCardPaths);
                     CountOutcome(outcome, ref created, ref updated, ref skipped);
                     done++;
                 }
@@ -127,7 +136,9 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         private enum UpsertOutcome { Created, Updated, Unchanged }
 
         private static UpsertOutcome UpsertCard(
-            CardDetail detail, string bakedHtml, HashSet<string> writtenPaths)
+            CardDetail detail, string bakedHtml,
+            long? parsedLight, long? parsedDark,
+            HashSet<string> writtenPaths)
         {
             var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
             writtenPaths.Add(assetPath);
@@ -136,7 +147,11 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             {
                 bool hashUnchanged = existing.wikiHash == detail.UpdatedAt;
                 bool bakeUpdated = bakedHtml != null && bakedHtml != existing.bakedHtml;
-                if (hashUnchanged && !bakeUpdated) return UpsertOutcome.Unchanged;
+                bool thresholdsChanged =
+                    (parsedLight.HasValue && parsedLight.Value != existing.light) ||
+                    (parsedDark.HasValue  && parsedDark.Value  != existing.dark);
+                if (hashUnchanged && !bakeUpdated && !thresholdsChanged)
+                    return UpsertOutcome.Unchanged;
                 if (!hashUnchanged)
                 {
                     existing.displayName = LeafName(detail.Name);
@@ -144,6 +159,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                     existing.rawContent = detail.Content;
                 }
                 if (bakedHtml != null) existing.bakedHtml = bakedHtml;
+                if (parsedLight.HasValue) existing.light = parsedLight.Value;
+                if (parsedDark.HasValue)  existing.dark  = parsedDark.Value;
                 EditorUtility.SetDirty(existing);
                 return UpsertOutcome.Updated;
             }
@@ -152,6 +169,8 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             created.wikiHash = detail.UpdatedAt;
             created.rawContent = detail.Content;
             if (bakedHtml != null) created.bakedHtml = bakedHtml;
+            if (parsedLight.HasValue) created.light = parsedLight.Value;
+            if (parsedDark.HasValue)  created.dark  = parsedDark.Value;
             AssetDatabase.CreateAsset(created, assetPath);
             return UpsertOutcome.Created;
         }

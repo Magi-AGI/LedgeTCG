@@ -103,8 +103,8 @@ namespace Magi.LedgeTCG
                         $"PrePlacedCard ownerIndex {pp.ownerIndex} is out of range");
 
                 var id = new LedgeCardId(nextId++);
-                int light = pp.card != null ? pp.card.light : 0;
-                int dark = pp.card != null ? pp.card.dark : 0;
+                long light = pp.card != null ? pp.card.light : 0;
+                long dark = pp.card != null ? pp.card.dark : 0;
                 var cs = new LedgeCardState(
                     id,
                     pp.ownerIndex,

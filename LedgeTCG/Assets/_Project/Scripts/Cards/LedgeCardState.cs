@@ -22,8 +22,8 @@ namespace Magi.LedgeTCG
         public LedgeOrientation Orientation { get; private set; }
         public LedgePosition Position { get; private set; }
         public int StackIndex { get; private set; }
-        public int Light { get; }
-        public int Dark { get; }
+        public long Light { get; }
+        public long Dark { get; }
 
         public LedgeCardState(
             LedgeCardId id,
@@ -31,8 +31,8 @@ namespace Magi.LedgeTCG
             LedgeOrientation orientation,
             LedgePosition position,
             int stackIndex,
-            int light = 0,
-            int dark = 0)
+            long light = 0,
+            long dark = 0)
         {
             if (ownerIndex < 0)
                 throw new System.ArgumentOutOfRangeException(nameof(ownerIndex));

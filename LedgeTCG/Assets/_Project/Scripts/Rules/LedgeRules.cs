@@ -119,7 +119,7 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"Target space ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is already occupied");
 
-            int light = 0, dark = 0;
+            long light = 0, dark = 0;
             if (state.TryGetCardStats(action.CardId, out var stats))
             {
                 light = stats.Light;

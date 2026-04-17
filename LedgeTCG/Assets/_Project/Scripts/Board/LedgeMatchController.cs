@@ -76,8 +76,8 @@ namespace Magi.LedgeTCG
         private void SeatDefaultCore(int playerIndex, LedgeCardId cardId)
         {
             var data = GetCoreData(playerIndex);
-            int light = data != null ? data.light : 0;
-            int dark = data != null ? data.dark : 0;
+            long light = data != null ? data.light : 0;
+            long dark = data != null ? data.dark : 0;
             var cardState = new LedgeCardState(
                 cardId,
                 playerIndex,

@@ -90,7 +90,7 @@ namespace Magi.LedgeTCG
         /// seed Light/Dark onto a LedgeCardState when a card transitions
         /// from hand to grid via PlayCard. Scenarios register this at
         /// build time for every card they introduce.
-        public void RegisterCardStats(LedgeCardId id, int light, int dark)
+        public void RegisterCardStats(LedgeCardId id, long light, long dark)
         {
             if (light < 0) throw new ArgumentOutOfRangeException(nameof(light));
             if (dark < 0) throw new ArgumentOutOfRangeException(nameof(dark));

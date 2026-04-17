@@ -7,10 +7,10 @@ namespace Magi.LedgeTCG
     /// LedgeCard lookup in the hot path.
     public readonly struct LedgeCardStats
     {
-        public int Light { get; }
-        public int Dark { get; }
+        public long Light { get; }
+        public long Dark { get; }
 
-        public LedgeCardStats(int light, int dark)
+        public LedgeCardStats(long light, long dark)
         {
             Light = light;
             Dark = dark;

@@ -28,6 +28,42 @@ namespace Magi.LedgeTCG.Editor.WikiImport
     /// invalid; (f) all &lt;script&gt; elements removed.
     public static class WikiCardHtmlBaker
     {
+        /// Parses printed Light/Dark thresholds out of the rendered card
+        /// HTML (.lg-card-light / .lg-card-dark) using the shared
+        /// K/M/B-suffix notation parser. Returns true only when both
+        /// selectors are present and parse to a non-negative number; a
+        /// missing or unparseable selector falls back to 0 ("no threshold
+        /// set"). Stored as long because printed values reach ~9B.
+        public static bool TryParsePrintedThresholds(
+            string renderedHtml, out long light, out long dark)
+        {
+            light = 0;
+            dark = 0;
+            if (string.IsNullOrEmpty(renderedHtml)) return false;
+
+            var parser = new HtmlParser();
+            var doc = parser.ParseDocument(
+                "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
+            var card = doc.QuerySelector(".lg-card");
+            if (card == null) return false;
+
+            bool okLight = TryReadThreshold(card, ".lg-card-light", out light);
+            bool okDark  = TryReadThreshold(card, ".lg-card-dark",  out dark);
+            return okLight && okDark;
+        }
+
+        private static bool TryReadThreshold(IElement card, string selector, out long value)
+        {
+            value = 0;
+            var el = card.QuerySelector(selector);
+            var txt = el?.TextContent.Trim();
+            if (string.IsNullOrEmpty(txt)) return false;
+            var parsed = LedgeCardHtmlBaker.ParseValueSuffix(txt);
+            if (!parsed.HasValue || parsed.Value < 0) return false;
+            value = (long)Math.Round(parsed.Value);
+            return true;
+        }
+
         public static string BakeCardHtml(string renderedHtml)
         {
             if (string.IsNullOrEmpty(renderedHtml))
