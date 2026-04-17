@@ -150,6 +150,15 @@ namespace Magi.LedgeTCG
 
         public void SetTurnStep(LedgeTurnStep step) => TurnStep = step;
 
+        /// Sets TurnNumber directly. Used by scenarios / save-game restore
+        /// to jump into mid-match states; normal flow increments via
+        /// AdvanceTurn when the active-player rotation wraps.
+        public void SetTurnNumber(int turnNumber)
+        {
+            if (turnNumber < 0) throw new ArgumentOutOfRangeException(nameof(turnNumber));
+            TurnNumber = turnNumber;
+        }
+
         /// Seeds the game's shared RNG. All shuffles and future chance-based
         /// operations read from this stream, so scenarios and tests can pin
         /// a seed to produce an identical game trajectory.

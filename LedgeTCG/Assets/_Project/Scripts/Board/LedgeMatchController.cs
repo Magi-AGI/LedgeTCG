@@ -21,8 +21,12 @@ namespace Magi.LedgeTCG
         public float MoveDuration = 0.25f;
 
         [Header("Core Cards")]
-        [Tooltip("Index 0 = Alice's core; index 1 = Bob's core. Missing entries render as grey placeholders.")]
+        [Tooltip("Index 0 = Alice's core; index 1 = Bob's core. Missing entries render as grey placeholders. Ignored when Scenario is assigned.")]
         public List<LedgeCard> CoreCards = new();
+
+        [Header("Scenario")]
+        [Tooltip("Optional scripted starting state. When assigned, the scenario replaces the default 2-player / 2-zone / seated-cores setup.")]
+        public LedgeScenario Scenario;
 
         [Header("Input")]
         public bool EnableInput = true;
@@ -48,18 +52,50 @@ namespace Magi.LedgeTCG
         public void Initialize()
         {
             if (state != null) return;
-            BuildInitialState();
+            state = new LedgeGameState();
+            var catalog = Scenario != null
+                ? BuildFromScenario()
+                : BuildDefault();
             BuildZoneViews();
-            SeatCoreCards();
+            SeatOnGridCards(catalog);
         }
 
-        private void BuildInitialState()
+        private Dictionary<LedgeCardId, LedgeCard> BuildDefault()
         {
-            state = new LedgeGameState();
             state.AddPlayer(new LedgePlayer(0, "Alice") { CoreCardId = AliceCoreId });
             state.AddPlayer(new LedgePlayer(1, "Bob") { CoreCardId = BobCoreId });
             state.AddZone(new LedgeZone(0, ownerIndex: 0, width: 3, height: 3));
             state.AddZone(new LedgeZone(1, ownerIndex: 1, width: 3, height: 3));
+
+            var catalog = new Dictionary<LedgeCardId, LedgeCard>();
+            SeatDefaultCore(0, AliceCoreId, catalog);
+            SeatDefaultCore(1, BobCoreId, catalog);
+            return catalog;
+        }
+
+        private void SeatDefaultCore(int playerIndex, LedgeCardId cardId, Dictionary<LedgeCardId, LedgeCard> catalog)
+        {
+            var cardState = new LedgeCardState(
+                cardId,
+                LedgeOrientation.FaceUpUpright,
+                new LedgePosition(playerIndex, CoreSpaceId),
+                stackIndex: 0);
+            state.PlaceCard(cardState);
+            playerCoreIds[playerIndex] = cardId;
+            var data = GetCoreData(playerIndex);
+            if (data != null) catalog[cardId] = data;
+        }
+
+        private Dictionary<LedgeCardId, LedgeCard> BuildFromScenario()
+        {
+            var result = LedgeScenarioBuilder.Apply(Scenario, state);
+            for (int i = 0; i < state.Players.Count; i++)
+            {
+                var p = state.Players[i];
+                if (p.CoreCardId.HasValue)
+                    playerCoreIds[i] = p.CoreCardId.Value;
+            }
+            return new Dictionary<LedgeCardId, LedgeCard>(result.Catalog);
         }
 
         private void BuildZoneViews()
@@ -80,23 +116,14 @@ namespace Magi.LedgeTCG
             }
         }
 
-        private void SeatCoreCards()
+        private void SeatOnGridCards(Dictionary<LedgeCardId, LedgeCard> catalog)
         {
-            SeatCore(playerIndex: 0, cardId: AliceCoreId, zoneId: 0, spaceId: CoreSpaceId, data: GetCoreData(0));
-            SeatCore(playerIndex: 1, cardId: BobCoreId, zoneId: 1, spaceId: CoreSpaceId, data: GetCoreData(1));
+            foreach (var kv in state.CardStates)
+            {
+                catalog.TryGetValue(kv.Key, out var data);
+                SpawnCardView(kv.Value, data);
+            }
             foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
-        }
-
-        private void SeatCore(int playerIndex, LedgeCardId cardId, int zoneId, int spaceId, LedgeCard data)
-        {
-            var cardState = new LedgeCardState(
-                cardId,
-                LedgeOrientation.FaceUpUpright,
-                new LedgePosition(zoneId, spaceId),
-                stackIndex: 0);
-            state.PlaceCard(cardState);
-            playerCoreIds[playerIndex] = cardId;
-            SpawnCardView(cardState, data);
         }
 
         private LedgeCard GetCoreData(int playerIndex) =>
