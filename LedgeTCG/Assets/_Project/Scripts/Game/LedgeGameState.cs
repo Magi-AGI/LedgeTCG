@@ -24,6 +24,7 @@ namespace Magi.LedgeTCG
         public int TurnNumber { get; private set; }
         public LedgeTurnStep TurnStep { get; private set; }
         public LedgeResolutionQueue ResolutionQueue { get; } = new();
+        public LedgeRng Rng { get; } = new(0);
         public int? WinnerIndex { get; private set; }
         public bool IsGameOver => WinnerIndex.HasValue;
 
@@ -148,6 +149,64 @@ namespace Magi.LedgeTCG
         }
 
         public void SetTurnStep(LedgeTurnStep step) => TurnStep = step;
+
+        /// Seeds the game's shared RNG. All shuffles and future chance-based
+        /// operations read from this stream, so scenarios and tests can pin
+        /// a seed to produce an identical game trajectory.
+        public void SetRngSeed(ulong seed) => Rng.SetSeed(seed);
+
+        /// In-place Fisher-Yates shuffle of the given player's Deck using
+        /// the shared Rng. Deterministic for a given seed + operation order.
+        public void ShuffleDeck(int playerIndex)
+        {
+            if (playerIndex < 0 || playerIndex >= players.Count)
+                throw new ArgumentOutOfRangeException(nameof(playerIndex));
+            Rng.Shuffle(players[playerIndex].Deck);
+        }
+
+        /// Moves the top card (index 0) from the player's Deck to the end
+        /// of their Hand and returns its id. Throws on empty deck; callers
+        /// that can tolerate an empty deck should use TryDrawCard.
+        public LedgeCardId DrawCard(int playerIndex)
+        {
+            if (!TryDrawCard(playerIndex, out var id))
+                throw new InvalidOperationException(
+                    $"Player {playerIndex} cannot draw — deck is empty");
+            return id;
+        }
+
+        /// Non-throwing draw. Returns false and leaves hand untouched when
+        /// the deck is empty. Fatigue or deck-out loss is deferred until
+        /// the design specifies a rule for it.
+        public bool TryDrawCard(int playerIndex, out LedgeCardId id)
+        {
+            if (playerIndex < 0 || playerIndex >= players.Count)
+                throw new ArgumentOutOfRangeException(nameof(playerIndex));
+            var player = players[playerIndex];
+            if (player.Deck.Count == 0)
+            {
+                id = default;
+                return false;
+            }
+            id = player.Deck[0];
+            player.Deck.RemoveAt(0);
+            player.Hand.Add(id);
+            return true;
+        }
+
+        /// Moves a specific card from the player's Hand to their Discard.
+        /// Throws if the card is not in that hand — on-grid and deck cards
+        /// are routed through separate paths (RemoveCard, deck mutations).
+        public void DiscardFromHand(int playerIndex, LedgeCardId cardId)
+        {
+            if (playerIndex < 0 || playerIndex >= players.Count)
+                throw new ArgumentOutOfRangeException(nameof(playerIndex));
+            var player = players[playerIndex];
+            if (!player.Hand.Remove(cardId))
+                throw new InvalidOperationException(
+                    $"{cardId} is not in player {playerIndex}'s hand");
+            player.Discard.Add(cardId);
+        }
 
         public void SetWinner(int playerIndex)
         {
