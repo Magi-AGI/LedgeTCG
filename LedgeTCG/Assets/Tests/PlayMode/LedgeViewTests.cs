@@ -1,4 +1,5 @@
 using System;
+using Magi.LedgeBoardGame.Models;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -87,6 +88,38 @@ namespace Magi.LedgeTCG.Tests.PlayMode
                 view.Build(new LedgeCardId(1), null);
                 view.AnimateTo(new Vector3(2f, 0f, 0f), Quaternion.identity, 0f);
                 Assert.AreEqual(new Vector3(2f, 0f, 0f), view.transform.position);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void EnergyView_hides_when_empty_and_sits_above_card_stack_when_not()
+        {
+            var go = new GameObject("ZoneUnderTest");
+            try
+            {
+                var view = go.AddComponent<LedgeZoneView>();
+                view.HexSize = 1f;
+                view.CardThickness = 0.04f;
+                var zone = new LedgeZone(0, ownerIndex: 0, width: 3, height: 3);
+                view.Initialize(zone);
+
+                var energyTransform = view.transform.Find("Hex_0/Energy");
+                Assert.IsNotNull(energyTransform, "Energy child should be built under each hex");
+
+                view.RefreshEnergy(0);
+                Assert.IsFalse(energyTransform.gameObject.activeSelf, "Empty energy stays hidden");
+
+                var space = zone.Grid.GetSpace(0);
+                space.Cards.PlaceOnTop(new LedgeCardId(1));
+                space.Cards.PlaceOnTop(new LedgeCardId(2));
+                space.Energy.ResolveEntry(Tone.Dark, 1);
+                view.RefreshEnergy(0);
+
+                Assert.IsTrue(energyTransform.gameObject.activeSelf, "Non-empty energy becomes visible");
+                float expectedY = 2 * 0.04f + LedgeEnergyView.Padding;
+                Assert.AreEqual(expectedY, energyTransform.localPosition.y, 1e-5f,
+                    "Energy glyph sits at stack height plus padding");
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Magi.LedgeBoardGame.Models;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -58,6 +59,7 @@ namespace Magi.LedgeTCG
 
                 var view = go.AddComponent<LedgeZoneView>();
                 view.HexSize = HexSize;
+                view.CardThickness = CardThickness;
                 view.Initialize(zone);
                 zoneViews[zone.Index] = view;
             }
@@ -75,14 +77,18 @@ namespace Magi.LedgeTCG
                     if (StarterCards.Count > 0)
                         data = StarterCards[(zi * cardsForZone + s) % StarterCards.Count];
 
+                    // Zone 0 seeds a two-card stack on space 0 so the demo
+                    // exercises restack and energy-above-stack from frame 1.
+                    int spaceId = zi == 0 && s < 2 ? 0 : s;
                     var id = new LedgeCardId(nextCardRawId++);
-                    var pos = new LedgePosition(zone.Index, s);
+                    var pos = new LedgePosition(zone.Index, spaceId);
                     var cardState = new LedgeCardState(id, LedgeOrientation.FaceUpUpright, pos, 0);
                     state.PlaceCard(cardState);
                     SpawnCardView(cardState, data);
                 }
             }
             if (cardOrder.Count > 0) activeCardIndex = 0;
+            foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
         }
 
         private void SpawnCardView(LedgeCardState cardState, LedgeCard data)
@@ -114,6 +120,7 @@ namespace Magi.LedgeTCG
                 var (p, r) = ResolveWorldTransform(cs);
                 kv.Value.AnimateTo(p, r, MoveDuration);
             }
+            foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
         }
 
         private void Update()
@@ -136,6 +143,17 @@ namespace Magi.LedgeTCG
             if (kb.wKey.wasPressedThisFrame) dr = 1;
             else if (kb.sKey.wasPressedThisFrame) dr = -1;
             if ((dc != 0 || dr != 0) && TryStepActive(id, cs, dc, dr)) stateChanged = true;
+
+            if (kb.eKey.wasPressedThisFrame)
+            {
+                state.GetSpaceAt(cs.Position).Energy.ResolveEntry(Tone.Dark, 1);
+                stateChanged = true;
+            }
+            if (kb.zKey.wasPressedThisFrame)
+            {
+                state.GetSpaceAt(cs.Position).Energy.RemoveOne(Tone.Dark);
+                stateChanged = true;
+            }
 
             if (kb.tabKey.wasPressedThisFrame) CycleActive();
 
