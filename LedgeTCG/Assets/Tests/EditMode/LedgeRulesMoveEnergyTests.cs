@@ -81,5 +81,105 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 LedgeRules.Apply(s, new LedgeMoveEnergyAction(
                     1, Tone.Light, new LedgePosition(0, 4))));
         }
+
+        [Test]
+        public void MoveEnergy_rejected_when_targeting_opponents_zone()
+        {
+            // Alice (active) tries to place energy in Bob's zone 1.
+            // Put a card on Bob's zone first so "empty-space" cannot be
+            // the rejection reason — zone-ownership must fire first.
+            var s = StateWithAliceCardOnBoard();
+            s.PlaceCard(new LedgeCardState(
+                new LedgeCardId(200),
+                LedgeOrientation.FaceUpUpright,
+                new LedgePosition(1, 4),
+                stackIndex: 0));
+
+            Assert.Throws<InvalidOperationException>(() =>
+                LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                    0, Tone.Light, new LedgePosition(1, 4))));
+        }
+
+        [Test]
+        public void MoveEnergy_rejected_when_light_budget_exhausted()
+        {
+            var s = StateWithAliceCardOnBoard();
+            LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                0, Tone.Light, new LedgePosition(0, 4)));
+
+            Assert.AreEqual(0, s.LightEnergyRemaining);
+            Assert.Throws<InvalidOperationException>(() =>
+                LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                    0, Tone.Light, new LedgePosition(0, 4))));
+        }
+
+        [Test]
+        public void MoveEnergy_rejected_when_dark_budget_exhausted()
+        {
+            var s = StateWithAliceCardOnBoard();
+            LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                0, Tone.Dark, new LedgePosition(0, 4)));
+
+            Assert.AreEqual(0, s.DarkEnergyRemaining);
+            Assert.Throws<InvalidOperationException>(() =>
+                LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                    0, Tone.Dark, new LedgePosition(0, 4))));
+        }
+
+        [Test]
+        public void Energy_budget_is_zero_during_CardPlacement()
+        {
+            var s = new LedgeGameState();
+            s.AddPlayer(new LedgePlayer(0, "Alice"));
+            s.AddPlayer(new LedgePlayer(1, "Bob"));
+            s.AddZone(new LedgeZone(0, 0, 3, 3));
+            s.AddZone(new LedgeZone(1, 1, 3, 3));
+
+            Assert.AreEqual(LedgeTurnStep.CardPlacement, s.TurnStep);
+            Assert.AreEqual(0, s.LightEnergyRemaining);
+            Assert.AreEqual(0, s.DarkEnergyRemaining);
+        }
+
+        [Test]
+        public void Energy_budget_is_granted_on_transition_to_EnergyPlacement()
+        {
+            var s = StateWithAliceCardOnBoard(); // already passed into EP
+            Assert.AreEqual(LedgeTurnStep.EnergyPlacement, s.TurnStep);
+            Assert.AreEqual(1, s.LightEnergyRemaining);
+            Assert.AreEqual(1, s.DarkEnergyRemaining);
+        }
+
+        [Test]
+        public void Energy_budget_is_cleared_on_transition_back_to_CardPlacement()
+        {
+            var s = StateWithAliceCardOnBoard();
+            // Pass out of EP — next player's CardPlacement should have zero budget.
+            LedgeRules.Apply(s, new LedgePassAction(0));
+            Assert.AreEqual(LedgeTurnStep.CardPlacement, s.TurnStep);
+            Assert.AreEqual(0, s.LightEnergyRemaining);
+            Assert.AreEqual(0, s.DarkEnergyRemaining);
+        }
+
+        [Test]
+        public void Energy_budget_resets_on_each_EnergyPlacement_step()
+        {
+            // Full turn for Alice, then full turn for Bob — Bob's EP step
+            // must receive a fresh (1,1) budget regardless of Alice's spend.
+            var s = StateWithAliceCardOnBoard();
+            LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                0, Tone.Light, new LedgePosition(0, 4)));
+            LedgeRules.Apply(s, new LedgeMoveEnergyAction(
+                0, Tone.Dark, new LedgePosition(0, 4)));
+            LedgeRules.Apply(s, new LedgePassAction(0));
+
+            // Bob plays a card into his zone, passes to EP.
+            s.ActivePlayer.Hand.Add(new LedgeCardId(201));
+            LedgeRules.Apply(s, new LedgePlayCardAction(
+                1, new LedgeCardId(201), new LedgePosition(1, 4)));
+            LedgeRules.Apply(s, new LedgePassAction(1));
+
+            Assert.AreEqual(1, s.LightEnergyRemaining);
+            Assert.AreEqual(1, s.DarkEnergyRemaining);
+        }
     }
 }

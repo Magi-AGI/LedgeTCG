@@ -54,9 +54,11 @@ namespace Magi.LedgeTCG
             if (state.TurnStep == LedgeTurnStep.CardPlacement)
             {
                 state.SetTurnStep(LedgeTurnStep.EnergyPlacement);
+                state.GrantEnergyBudget(1, 1);
                 return;
             }
             state.SetTurnStep(LedgeTurnStep.CardPlacement);
+            state.GrantEnergyBudget(0, 0);
             state.AdvanceTurn();
         }
 
@@ -96,20 +98,26 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"MoveEnergy is only legal during EnergyPlacement (current step: {state.TurnStep})");
 
+            var zone = state.ZoneOf(action.PlayerIndex);
+            if (action.TargetPosition.ZoneId != zone.Index)
+                throw new InvalidOperationException(
+                    $"Energy must be placed in the active player's zone {zone.Index}; target was zone {action.TargetPosition.ZoneId}");
+
             var space = state.GetSpaceAt(action.TargetPosition);
             if (!space.IsOccupied)
                 throw new InvalidOperationException(
                     $"Energy can only be placed on an occupied hex; target ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is empty");
 
+            state.ConsumeEnergyBudget(action.Tone);
             space.Energy.ResolveEntry(action.Tone, 1);
         }
 
-        /// Last-player-standing win check. Core cards are placed on
-        /// the grid at match setup (they never start in hand or deck),
-        /// so "alive" reduces to: the core is currently registered in
-        /// state.CardStates. Sent to discard or otherwise removed → that
-        /// player is out. Players without a CoreCardId opt out of the
-        /// rule; if no player has one, no winner is ever stamped.
+        /// Last-player-standing win check. A player is alive while
+        /// their core card is reachable — on the grid, in hand, or in
+        /// deck. Only discard (or removed-from-game) counts as lost,
+        /// since scenarios may legitimately seed the core in hand or
+        /// a mid-deck slot. Players without a CoreCardId opt out; if
+        /// no player has one, no winner is ever stamped.
         private static void CheckWinCondition(LedgeGameState state)
         {
             var alive = new List<int>(state.Players.Count);
@@ -119,7 +127,11 @@ namespace Magi.LedgeTCG
                 var p = state.Players[i];
                 if (!p.CoreCardId.HasValue) { alive.Add(i); continue; }
                 anyConfigured = true;
-                if (state.CardStates.ContainsKey(p.CoreCardId.Value)) alive.Add(i);
+                var coreId = p.CoreCardId.Value;
+                if (state.CardStates.ContainsKey(coreId)
+                    || p.Hand.Contains(coreId)
+                    || p.Deck.Contains(coreId))
+                    alive.Add(i);
             }
             if (!anyConfigured) return;
             if (alive.Count == 1) state.SetWinner(alive[0]);

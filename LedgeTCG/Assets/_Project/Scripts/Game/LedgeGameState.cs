@@ -28,6 +28,12 @@ namespace Magi.LedgeTCG
         public int? WinnerIndex { get; private set; }
         public bool IsGameOver => WinnerIndex.HasValue;
 
+        /// Per-EnergyPlacement-step budget. The rules engine grants
+        /// (1,1) when transitioning CardPlacement → EnergyPlacement and
+        /// clears both back to zero when the step ends.
+        public int LightEnergyRemaining { get; private set; }
+        public int DarkEnergyRemaining { get; private set; }
+
         public LedgePlayer ActivePlayer => players[ActivePlayerIndex];
 
         public void AddPlayer(LedgePlayer player)
@@ -163,6 +169,39 @@ namespace Magi.LedgeTCG
         /// operations read from this stream, so scenarios and tests can pin
         /// a seed to produce an identical game trajectory.
         public void SetRngSeed(ulong seed) => Rng.SetSeed(seed);
+
+        /// Resets the per-step energy budget. Called by the rules engine
+        /// on step transitions; scenarios can also call this directly to
+        /// mid-turn a match that starts in EnergyPlacement.
+        public void GrantEnergyBudget(int light, int dark)
+        {
+            if (light < 0) throw new ArgumentOutOfRangeException(nameof(light));
+            if (dark < 0) throw new ArgumentOutOfRangeException(nameof(dark));
+            LightEnergyRemaining = light;
+            DarkEnergyRemaining = dark;
+        }
+
+        /// Decrements the matching tone's remaining budget by one.
+        /// Throws if the budget is already exhausted — callers validate
+        /// via the rules engine, not by pre-reading the counters.
+        public void ConsumeEnergyBudget(Magi.LedgeBoardGame.Models.Tone tone)
+        {
+            if (tone == Magi.LedgeBoardGame.Models.Tone.Light)
+            {
+                if (LightEnergyRemaining <= 0)
+                    throw new InvalidOperationException("Light energy budget is exhausted");
+                LightEnergyRemaining--;
+                return;
+            }
+            if (tone == Magi.LedgeBoardGame.Models.Tone.Dark)
+            {
+                if (DarkEnergyRemaining <= 0)
+                    throw new InvalidOperationException("Dark energy budget is exhausted");
+                DarkEnergyRemaining--;
+                return;
+            }
+            throw new ArgumentOutOfRangeException(nameof(tone), tone, "Unsupported tone");
+        }
 
         /// In-place Fisher-Yates shuffle of the given player's Deck using
         /// the shared Rng. Deterministic for a given seed + operation order.
