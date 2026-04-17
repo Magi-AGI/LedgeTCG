@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Magi.LedgeBoardGame.Models;
 using UnityEngine;
@@ -5,10 +6,12 @@ using UnityEngine.InputSystem;
 
 namespace Magi.LedgeTCG
 {
-    /// Dev-only M2a driver: owns a LedgeGameState, builds two opposing zones
-    /// and a handful of placeholder cards, and demos the three visual axes
-    /// (orientation, position, stack) via keyboard input. Views are passive;
-    /// this controller is the sole author of state mutations.
+    /// M3.3 hot-seat driver. Builds the game state, seats each player's
+    /// core card on the grid, then routes keyboard input into LedgeAction
+    /// dispatches that flow through LedgeRules.Apply. Views refresh after
+    /// every accepted action. Rejected actions log a warning and leave
+    /// state untouched. Once IsGameOver stamps, the winner is logged and
+    /// further input is ignored.
     public sealed class LedgeMatchController : MonoBehaviour
     {
         [Header("Layout")]
@@ -17,32 +20,44 @@ namespace Magi.LedgeTCG
         public float ZoneGap = 0.5f;
         public float MoveDuration = 0.25f;
 
-        [Header("Deck")]
-        [Tooltip("Placeholder cards spawned on each zone. If empty, a single grey card per zone is created.")]
-        public List<LedgeCard> StarterCards = new();
+        [Header("Core Cards")]
+        [Tooltip("Index 0 = Alice's core; index 1 = Bob's core. Missing entries render as grey placeholders.")]
+        public List<LedgeCard> CoreCards = new();
 
-        [Header("Dev Input (Unity Input System)")]
-        public bool EnableDevInput = true;
+        [Header("Input")]
+        public bool EnableInput = true;
+
+        public LedgeGameState State => state;
+        public bool IsGameOver => state != null && state.IsGameOver;
+
+        private static readonly LedgeCardId AliceCoreId = new(1);
+        private static readonly LedgeCardId BobCoreId = new(2);
+        private const int CoreSpaceId = 4; // centre of a 3x3 zone
 
         private LedgeGameState state;
         private readonly Dictionary<int, LedgeZoneView> zoneViews = new();
         private readonly Dictionary<LedgeCardId, LedgeCardView> cardViews = new();
-        private readonly List<LedgeCardId> cardOrder = new();
-        private int activeCardIndex = -1;
-        private int nextCardRawId = 1;
+        private readonly Dictionary<int, LedgeCardId> playerCoreIds = new();
+        private bool gameOverLogged;
 
-        private void Start()
+        private void Start() => Initialize();
+
+        /// Sets up the game state, zone views, and core cards. Runtime
+        /// invocation comes from Start; tests call this directly to skip
+        /// the frame yield that Start would otherwise require. Idempotent.
+        public void Initialize()
         {
+            if (state != null) return;
             BuildInitialState();
             BuildZoneViews();
-            SpawnStarterHand();
+            SeatCoreCards();
         }
 
         private void BuildInitialState()
         {
             state = new LedgeGameState();
-            state.AddPlayer(new LedgePlayer(0, "Alice"));
-            state.AddPlayer(new LedgePlayer(1, "Bob"));
+            state.AddPlayer(new LedgePlayer(0, "Alice") { CoreCardId = AliceCoreId });
+            state.AddPlayer(new LedgePlayer(1, "Bob") { CoreCardId = BobCoreId });
             state.AddZone(new LedgeZone(0, ownerIndex: 0, width: 3, height: 3));
             state.AddZone(new LedgeZone(1, ownerIndex: 1, width: 3, height: 3));
         }
@@ -65,31 +80,27 @@ namespace Magi.LedgeTCG
             }
         }
 
-        private void SpawnStarterHand()
+        private void SeatCoreCards()
         {
-            for (int zi = 0; zi < state.Zones.Count; zi++)
-            {
-                var zone = state.Zones[zi];
-                int cardsForZone = Mathf.Min(3, zone.Grid.SpaceCount);
-                for (int s = 0; s < cardsForZone; s++)
-                {
-                    LedgeCard data = null;
-                    if (StarterCards.Count > 0)
-                        data = StarterCards[(zi * cardsForZone + s) % StarterCards.Count];
-
-                    // Zone 0 seeds a two-card stack on space 0 so the demo
-                    // exercises restack and energy-above-stack from frame 1.
-                    int spaceId = zi == 0 && s < 2 ? 0 : s;
-                    var id = new LedgeCardId(nextCardRawId++);
-                    var pos = new LedgePosition(zone.Index, spaceId);
-                    var cardState = new LedgeCardState(id, LedgeOrientation.FaceUpUpright, pos, 0);
-                    state.PlaceCard(cardState);
-                    SpawnCardView(cardState, data);
-                }
-            }
-            if (cardOrder.Count > 0) activeCardIndex = 0;
+            SeatCore(playerIndex: 0, cardId: AliceCoreId, zoneId: 0, spaceId: CoreSpaceId, data: GetCoreData(0));
+            SeatCore(playerIndex: 1, cardId: BobCoreId, zoneId: 1, spaceId: CoreSpaceId, data: GetCoreData(1));
             foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
         }
+
+        private void SeatCore(int playerIndex, LedgeCardId cardId, int zoneId, int spaceId, LedgeCard data)
+        {
+            var cardState = new LedgeCardState(
+                cardId,
+                LedgeOrientation.FaceUpUpright,
+                new LedgePosition(zoneId, spaceId),
+                stackIndex: 0);
+            state.PlaceCard(cardState);
+            playerCoreIds[playerIndex] = cardId;
+            SpawnCardView(cardState, data);
+        }
+
+        private LedgeCard GetCoreData(int playerIndex) =>
+            playerIndex < CoreCards.Count ? CoreCards[playerIndex] : null;
 
         private void SpawnCardView(LedgeCardState cardState, LedgeCard data)
         {
@@ -100,7 +111,6 @@ namespace Magi.LedgeTCG
             var (pos, rot) = ResolveWorldTransform(cardState);
             view.SnapTo(pos, rot);
             cardViews[cardState.Id] = view;
-            cardOrder.Add(cardState.Id);
         }
 
         private (Vector3 worldPos, Quaternion worldRot) ResolveWorldTransform(LedgeCardState cardState)
@@ -123,60 +133,56 @@ namespace Magi.LedgeTCG
             foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
         }
 
-        private void Update()
+        /// Validates and applies `action` via LedgeRules. Returns true on
+        /// acceptance; logs and returns false on rejection. Views refresh
+        /// and the winner-announcement is emitted here so both keyboard
+        /// input and PlayMode tests share the same dispatch path.
+        public bool TryApply(LedgeAction action)
         {
-            if (!EnableDevInput || activeCardIndex < 0) return;
-            var kb = Keyboard.current;
-            if (kb == null) return;
-            var id = cardOrder[activeCardIndex];
-            if (!state.TryGetCardState(id, out var cs)) return;
-
-            bool stateChanged = false;
-
-            if (kb.spaceKey.wasPressedThisFrame) { cs.Flip(); stateChanged = true; }
-            if (kb.rKey.wasPressedThisFrame) { cs.RotateClockwise(); stateChanged = true; }
-            if (kb.qKey.wasPressedThisFrame) { cs.RotateCounterClockwise(); stateChanged = true; }
-
-            int dc = 0, dr = 0;
-            if (kb.dKey.wasPressedThisFrame) dc = 1;
-            else if (kb.aKey.wasPressedThisFrame) dc = -1;
-            if (kb.wKey.wasPressedThisFrame) dr = 1;
-            else if (kb.sKey.wasPressedThisFrame) dr = -1;
-            if ((dc != 0 || dr != 0) && TryStepActive(id, cs, dc, dr)) stateChanged = true;
-
-            if (kb.eKey.wasPressedThisFrame)
+            if (state == null) return false;
+            if (state.IsGameOver) return false;
+            try
             {
-                state.GetSpaceAt(cs.Position).Energy.ResolveEntry(Tone.Dark, 1);
-                stateChanged = true;
+                LedgeRules.Apply(state, action);
             }
-            if (kb.zKey.wasPressedThisFrame)
+            catch (InvalidOperationException ex)
             {
-                state.GetSpaceAt(cs.Position).Energy.RemoveOne(Tone.Dark);
-                stateChanged = true;
+                Debug.LogWarning($"Rejected action: {ex.Message}");
+                return false;
             }
-
-            if (kb.tabKey.wasPressedThisFrame) CycleActive();
-
-            if (stateChanged) AnimateAllViews();
-        }
-
-        private bool TryStepActive(LedgeCardId id, LedgeCardState cs, int dc, int dr)
-        {
-            var zone = state.Zones[cs.Position.ZoneId];
-            var curSpace = zone.Grid.GetSpace(cs.Position.SpaceId);
-            int nc = curSpace.Column + dc;
-            int nr = curSpace.Row + dr;
-            if (nc < 0 || nc >= zone.Grid.Width) return false;
-            if (nr < 0 || nr >= zone.Grid.Height) return false;
-            int newId = zone.Grid.SpaceId(nc, nr);
-            state.MoveCard(id, new LedgePosition(zone.Index, newId));
+            AnimateAllViews();
+            AnnounceWinnerIfNeeded();
             return true;
         }
 
-        private void CycleActive()
+        private void AnnounceWinnerIfNeeded()
         {
-            if (cardOrder.Count == 0) return;
-            activeCardIndex = (activeCardIndex + 1) % cardOrder.Count;
+            if (!state.IsGameOver || gameOverLogged) return;
+            var winner = state.Players[state.WinnerIndex.Value];
+            Debug.Log($"Game over — winner: {winner.DisplayName} (player {winner.Index})");
+            gameOverLogged = true;
+        }
+
+        private void Update()
+        {
+            if (!EnableInput) return;
+            if (state == null || state.IsGameOver) return;
+            var kb = Keyboard.current;
+            if (kb == null) return;
+
+            int active = state.ActivePlayerIndex;
+            if (kb.spaceKey.wasPressedThisFrame)
+                TryApply(new LedgePassAction(active));
+            else if (kb.lKey.wasPressedThisFrame)
+                TryApply(new LedgeMoveEnergyAction(active, Tone.Light, CoreOf(active)));
+            else if (kb.dKey.wasPressedThisFrame)
+                TryApply(new LedgeMoveEnergyAction(active, Tone.Dark, CoreOf(active)));
+        }
+
+        private LedgePosition CoreOf(int playerIndex)
+        {
+            var cardId = playerCoreIds[playerIndex];
+            return state.GetCardState(cardId).Position;
         }
     }
 }
