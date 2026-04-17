@@ -5,9 +5,10 @@ namespace Magi.LedgeTCG
     /// Axis 2: position (zone + hex space).
     /// Axis 3: stack index within the containing space's LedgeCardStack.
     ///
-    /// Axes are independent — mutating one does not affect the others.
-    /// StackIndex is denormalized from the space's LedgeCardStack for O(1)
-    /// access; the rules engine keeps them consistent.
+    /// Axes 2 and 3 are coupled to the board topology: mutation must go
+    /// through LedgeGameState (PlaceCard/MoveCard/RemoveCard) to keep the
+    /// per-space LedgeCardStack, the dictionary registry, and StackIndex
+    /// coherent. Axis 1 is pure per-card and may be mutated directly.
     public sealed class LedgeCardState
     {
         public LedgeCardId Id { get; }
@@ -32,12 +33,12 @@ namespace Magi.LedgeTCG
         public void RotateClockwise() => Orientation = Orientation.RotateClockwise();
         public void RotateCounterClockwise() => Orientation = Orientation.RotateCounterClockwise();
 
-        public void MoveTo(LedgePosition position, int stackIndex)
+        internal void MoveTo(LedgePosition position, int stackIndex)
         {
             Position = position;
             StackIndex = stackIndex;
         }
 
-        public void SetStackIndex(int stackIndex) => StackIndex = stackIndex;
+        internal void SetStackIndex(int stackIndex) => StackIndex = stackIndex;
     }
 }

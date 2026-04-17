@@ -4,8 +4,11 @@ using System.Collections.Generic;
 namespace Magi.LedgeTCG
 {
     /// Top-level runtime state. Owns players, zones, on-grid card states,
-    /// and minimal turn tracking. The rules engine (M2/M3) mutates this via
-    /// LedgeAction; M1 provides only the structure.
+    /// and minimal turn tracking. The sole authority for on-grid card
+    /// placement: PlaceCard/MoveCard/RemoveCard atomically update the
+    /// dictionary, the owning LedgeHexSpace.Cards stack, and each card's
+    /// StackIndex. Direct mutation of LedgeCardState.Position/StackIndex
+    /// is internal and not available to callers.
     [Serializable]
     public sealed class LedgeGameState
     {
@@ -37,6 +40,10 @@ namespace Magi.LedgeTCG
             if (zones.Count != zone.Index)
                 throw new InvalidOperationException(
                     $"Zone index {zone.Index} out of order; expected {zones.Count}");
+            foreach (var z in zones)
+                if (z.OwnerIndex == zone.OwnerIndex)
+                    throw new InvalidOperationException(
+                        $"Owner {zone.OwnerIndex} already has zone {z.Index}; only one play zone per player is allowed");
             zones.Add(zone);
         }
 
@@ -47,20 +54,80 @@ namespace Magi.LedgeTCG
             throw new InvalidOperationException($"No zone owned by player {ownerIndex}");
         }
 
+        public LedgeHexSpace GetSpaceAt(LedgePosition pos)
+        {
+            foreach (var z in zones)
+            {
+                if (z.Index != pos.ZoneId) continue;
+                if (pos.SpaceId < 0 || pos.SpaceId >= z.Grid.SpaceCount)
+                    throw new ArgumentOutOfRangeException(
+                        nameof(pos),
+                        $"Space {pos.SpaceId} out of range in zone {z.Index} (space count: {z.Grid.SpaceCount})");
+                return z.Grid.GetSpace(pos.SpaceId);
+            }
+            throw new InvalidOperationException($"No zone with id {pos.ZoneId}");
+        }
+
         public bool TryGetCardState(LedgeCardId id, out LedgeCardState state) =>
             cardStates.TryGetValue(id, out state);
 
         public LedgeCardState GetCardState(LedgeCardId id) => cardStates[id];
 
-        public void RegisterCardOnGrid(LedgeCardState state)
+        /// Place a card on the grid. Pushes onto the target space's stack
+        /// (top by default), rewrites the card's StackIndex to match, and
+        /// registers it by id. Throws if the id is already registered.
+        public void PlaceCard(LedgeCardState state, bool placeOnTop = true)
         {
             if (state == null) throw new ArgumentNullException(nameof(state));
             if (cardStates.ContainsKey(state.Id))
                 throw new InvalidOperationException($"{state.Id} already registered");
+            var space = GetSpaceAt(state.Position);
+            if (placeOnTop) space.Cards.PlaceOnTop(state.Id);
+            else space.Cards.PlaceOnBottom(state.Id);
             cardStates[state.Id] = state;
+            ReindexStack(space);
         }
 
-        public bool UnregisterCardFromGrid(LedgeCardId id) => cardStates.Remove(id);
+        /// Move a registered card to a new position. Removes it from its
+        /// current space's stack (reindexing remaining cards), adds it to
+        /// the new space's stack, and updates Position + StackIndex.
+        public void MoveCard(LedgeCardId id, LedgePosition newPosition, bool placeOnTop = true)
+        {
+            if (!cardStates.TryGetValue(id, out var state))
+                throw new InvalidOperationException($"{id} not registered");
+            var oldSpace = GetSpaceAt(state.Position);
+            var newSpace = GetSpaceAt(newPosition);
+            oldSpace.Cards.Remove(id);
+            ReindexStack(oldSpace);
+            if (placeOnTop) newSpace.Cards.PlaceOnTop(id);
+            else newSpace.Cards.PlaceOnBottom(id);
+            int newIndex = newSpace.Cards.IndexOf(id);
+            state.MoveTo(newPosition, newIndex);
+            ReindexStack(newSpace);
+        }
+
+        /// Remove a registered card from the grid. Returns false if the
+        /// id was not registered. Reindexes the remaining cards in the
+        /// space the card was removed from.
+        public bool RemoveCard(LedgeCardId id)
+        {
+            if (!cardStates.TryGetValue(id, out var state)) return false;
+            var space = GetSpaceAt(state.Position);
+            space.Cards.Remove(id);
+            cardStates.Remove(id);
+            ReindexStack(space);
+            return true;
+        }
+
+        private void ReindexStack(LedgeHexSpace space)
+        {
+            for (int i = 0; i < space.Cards.Count; i++)
+            {
+                var id = space.Cards[i];
+                if (cardStates.TryGetValue(id, out var s))
+                    s.SetStackIndex(i);
+            }
+        }
 
         public void AdvanceTurn()
         {
