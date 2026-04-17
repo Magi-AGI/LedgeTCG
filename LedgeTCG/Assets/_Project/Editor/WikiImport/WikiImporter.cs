@@ -63,12 +63,10 @@ namespace Magi.LedgeTCG.Editor.WikiImport
 
                     var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
                     var existing = AssetDatabase.LoadAssetAtPath<LedgeCard>(assetPath);
-                    bool hashUnchanged = existing != null && existing.wikiHash == detail.UpdatedAt;
-                    bool hasBaked = existing != null && !string.IsNullOrEmpty(existing.bakedHtml);
                     string bakedHtml = null;
                     long? parsedLight = null;
                     long? parsedDark = null;
-                    if (!hashUnchanged || !hasBaked)
+                    if (NeedsRenderedFetch(existing, detail.UpdatedAt))
                     {
                         try
                         {
@@ -131,6 +129,25 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             {
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        /// Decides whether we need to fetch the rendered HTML for a card
+        /// this import cycle. True for: (a) a brand-new card, (b) a
+        /// wiki-hash change, (c) a missing bakedHtml cache, or (d) an
+        /// existing asset with light=0 AND dark=0 — the legacy-backfill
+        /// case for cards imported before M4.4c, whose thresholds were
+        /// never written. A card whose printed thresholds really are 0/0
+        /// will be re-fetched on every import, which is an acceptable
+        /// cost because (i) wiki-import is a manual editor operation,
+        /// (ii) genuinely-zero cards are expected to be rare, and
+        /// (iii) re-parsing is idempotent.
+        internal static bool NeedsRenderedFetch(LedgeCard existing, string wikiHash)
+        {
+            if (existing == null) return true;
+            if (existing.wikiHash != wikiHash) return true;
+            if (string.IsNullOrEmpty(existing.bakedHtml)) return true;
+            if (existing.light == 0 && existing.dark == 0) return true;
+            return false;
         }
 
         private enum UpsertOutcome { Created, Updated, Unchanged }
