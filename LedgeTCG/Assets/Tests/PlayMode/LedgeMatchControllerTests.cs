@@ -107,5 +107,82 @@ namespace Magi.LedgeTCG.Tests.PlayMode
             }
             finally { Object.DestroyImmediate(c.gameObject); }
         }
+
+        [Test]
+        public void Full_turn_cycle_drives_draw_play_energy_pass_through_controller()
+        {
+            // Scenario-driven setup so both players have a small deck.
+            // The controller must: draw Alice's opening card, accept a
+            // PlayCard into her zone, rotate into EP and grant (1,1)
+            // budget, accept a MoveEnergy onto the just-played card,
+            // then rotate turn to Bob who also receives a draw.
+            var aliceCore = ScriptableObject.CreateInstance<LedgeCard>();
+            aliceCore.displayName = "AliceCore";
+            var bobCore = ScriptableObject.CreateInstance<LedgeCard>();
+            bobCore.displayName = "BobCore";
+            var aliceDeck1 = ScriptableObject.CreateInstance<LedgeCard>();
+            aliceDeck1.displayName = "AliceDeck1";
+            var bobDeck1 = ScriptableObject.CreateInstance<LedgeCard>();
+            bobDeck1.displayName = "BobDeck1";
+
+            var scenario = ScriptableObject.CreateInstance<LedgeScenario>();
+            scenario.zoneWidth = 3;
+            scenario.zoneHeight = 3;
+            scenario.players.Add(new LedgeScenario.PlayerConfig
+            {
+                displayName = "Alice",
+                coreCard = aliceCore,
+                deckList = { aliceDeck1 },
+            });
+            scenario.players.Add(new LedgeScenario.PlayerConfig
+            {
+                displayName = "Bob",
+                coreCard = bobCore,
+                deckList = { bobDeck1 },
+            });
+
+            var go = new GameObject("Match");
+            go.SetActive(false);
+            var c = go.AddComponent<LedgeMatchController>();
+            c.EnableInput = false;
+            c.Scenario = scenario;
+            go.SetActive(true);
+            c.Initialize();
+
+            try
+            {
+                // Draw-at-turn-start fired during Initialize.
+                Assert.AreEqual(1, c.State.Players[0].Hand.Count);
+                var drawn = c.State.Players[0].Hand[0];
+
+                // Alice plays her drawn card into her own zone (space 0).
+                var playPos = new LedgePosition(0, 0);
+                Assert.IsTrue(c.TryApply(new LedgePlayCardAction(0, drawn, playPos)));
+                Assert.AreEqual(0, c.State.Players[0].Hand.Count);
+                Assert.IsTrue(c.State.CardStates.ContainsKey(drawn));
+                Assert.AreEqual(playPos, c.State.GetCardState(drawn).Position);
+
+                // Pass → EnergyPlacement. Budget is granted (1, 1).
+                Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
+                Assert.AreEqual(LedgeTurnStep.EnergyPlacement, c.State.TurnStep);
+                Assert.AreEqual(1, c.State.LightEnergyRemaining);
+                Assert.AreEqual(1, c.State.DarkEnergyRemaining);
+
+                // Place light energy onto the just-played card.
+                Assert.IsTrue(c.TryApply(new LedgeMoveEnergyAction(0, Tone.Light, playPos)));
+                Assert.AreEqual(1, c.State.GetSpaceAt(playPos).Energy.LightCount);
+                Assert.AreEqual(0, c.State.LightEnergyRemaining);
+
+                // Pass out of EP → rotate to Bob; Bob draws his opening card.
+                Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
+                Assert.AreEqual(1, c.State.ActivePlayerIndex);
+                Assert.AreEqual(LedgeTurnStep.CardPlacement, c.State.TurnStep);
+                Assert.AreEqual(1, c.State.Players[1].Hand.Count);
+                // Alice's budget has been cleared; Bob's CP has no budget.
+                Assert.AreEqual(0, c.State.LightEnergyRemaining);
+                Assert.AreEqual(0, c.State.DarkEnergyRemaining);
+            }
+            finally { Object.DestroyImmediate(c.gameObject); }
+        }
     }
 }

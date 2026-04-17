@@ -41,6 +41,7 @@ namespace Magi.LedgeTCG
         private LedgeGameState state;
         private readonly Dictionary<int, LedgeZoneView> zoneViews = new();
         private readonly Dictionary<LedgeCardId, LedgeCardView> cardViews = new();
+        private readonly Dictionary<LedgeCardId, LedgeCard> catalog = new();
         private readonly Dictionary<int, LedgeCardId> playerCoreIds = new();
         private bool gameOverLogged;
 
@@ -53,28 +54,26 @@ namespace Magi.LedgeTCG
         {
             if (state != null) return;
             state = new LedgeGameState();
-            var catalog = Scenario != null
-                ? BuildFromScenario()
-                : BuildDefault();
+            catalog.Clear();
+            if (Scenario != null) BuildFromScenario();
+            else BuildDefault();
             BuildZoneViews();
-            SeatOnGridCards(catalog);
+            SeatOnGridCards();
             LedgeRules.StartMatch(state);
         }
 
-        private Dictionary<LedgeCardId, LedgeCard> BuildDefault()
+        private void BuildDefault()
         {
             state.AddPlayer(new LedgePlayer(0, "Alice") { CoreCardId = AliceCoreId });
             state.AddPlayer(new LedgePlayer(1, "Bob") { CoreCardId = BobCoreId });
             state.AddZone(new LedgeZone(0, ownerIndex: 0, width: 3, height: 3));
             state.AddZone(new LedgeZone(1, ownerIndex: 1, width: 3, height: 3));
 
-            var catalog = new Dictionary<LedgeCardId, LedgeCard>();
-            SeatDefaultCore(0, AliceCoreId, catalog);
-            SeatDefaultCore(1, BobCoreId, catalog);
-            return catalog;
+            SeatDefaultCore(0, AliceCoreId);
+            SeatDefaultCore(1, BobCoreId);
         }
 
-        private void SeatDefaultCore(int playerIndex, LedgeCardId cardId, Dictionary<LedgeCardId, LedgeCard> catalog)
+        private void SeatDefaultCore(int playerIndex, LedgeCardId cardId)
         {
             var cardState = new LedgeCardState(
                 cardId,
@@ -87,7 +86,7 @@ namespace Magi.LedgeTCG
             if (data != null) catalog[cardId] = data;
         }
 
-        private Dictionary<LedgeCardId, LedgeCard> BuildFromScenario()
+        private void BuildFromScenario()
         {
             var result = LedgeScenarioBuilder.Apply(Scenario, state);
             for (int i = 0; i < state.Players.Count; i++)
@@ -96,7 +95,7 @@ namespace Magi.LedgeTCG
                 if (p.CoreCardId.HasValue)
                     playerCoreIds[i] = p.CoreCardId.Value;
             }
-            return new Dictionary<LedgeCardId, LedgeCard>(result.Catalog);
+            foreach (var kv in result.Catalog) catalog[kv.Key] = kv.Value;
         }
 
         private void BuildZoneViews()
@@ -117,7 +116,7 @@ namespace Magi.LedgeTCG
             }
         }
 
-        private void SeatOnGridCards(Dictionary<LedgeCardId, LedgeCard> catalog)
+        private void SeatOnGridCards()
         {
             foreach (var kv in state.CardStates)
             {
@@ -152,11 +151,35 @@ namespace Magi.LedgeTCG
 
         private void AnimateAllViews()
         {
+            // Spawn views for cards newly placed on the grid (e.g. via
+            // PlayCard), animate existing ones, and drop any whose state
+            // was removed. Catalog lookups may miss for ad-hoc test
+            // cards — SpawnCardView tolerates a null data.
+            foreach (var kv in state.CardStates)
+            {
+                if (cardViews.ContainsKey(kv.Key)) continue;
+                catalog.TryGetValue(kv.Key, out var data);
+                SpawnCardView(kv.Value, data);
+            }
             foreach (var kv in cardViews)
             {
                 if (!state.TryGetCardState(kv.Key, out var cs)) continue;
                 var (p, r) = ResolveWorldTransform(cs);
                 kv.Value.AnimateTo(p, r, MoveDuration);
+            }
+            List<LedgeCardId> stale = null;
+            foreach (var id in cardViews.Keys)
+            {
+                if (state.CardStates.ContainsKey(id)) continue;
+                (stale ??= new List<LedgeCardId>()).Add(id);
+            }
+            if (stale != null)
+            {
+                foreach (var id in stale)
+                {
+                    Destroy(cardViews[id].gameObject);
+                    cardViews.Remove(id);
+                }
             }
             foreach (var v in zoneViews.Values) v.RefreshAllEnergy();
         }
@@ -201,10 +224,32 @@ namespace Magi.LedgeTCG
             int active = state.ActivePlayerIndex;
             if (kb.spaceKey.wasPressedThisFrame)
                 TryApply(new LedgePassAction(active));
+            else if (kb.pKey.wasPressedThisFrame)
+                TryPlayFirstHandCard(active);
             else if (kb.lKey.wasPressedThisFrame)
                 TryApply(new LedgeMoveEnergyAction(active, Tone.Light, CoreOf(active)));
             else if (kb.dKey.wasPressedThisFrame)
                 TryApply(new LedgeMoveEnergyAction(active, Tone.Dark, CoreOf(active)));
+        }
+
+        /// Hot-seat shortcut: plays Hand[0] into the first empty space
+        /// of the active player's own zone. Silently ignored if the
+        /// hand is empty or the zone is full — PlayMode tests drive
+        /// card plays directly via TryApply for finer control.
+        private void TryPlayFirstHandCard(int playerIndex)
+        {
+            var player = state.Players[playerIndex];
+            if (player.Hand.Count == 0) return;
+            var zone = state.ZoneOf(playerIndex);
+            for (int i = 0; i < zone.Grid.SpaceCount; i++)
+            {
+                var pos = new LedgePosition(zone.Index, i);
+                if (state.GetSpaceAt(pos).Cards.IsEmpty)
+                {
+                    TryApply(new LedgePlayCardAction(playerIndex, player.Hand[0], pos));
+                    return;
+                }
+            }
         }
 
         private LedgePosition CoreOf(int playerIndex)
