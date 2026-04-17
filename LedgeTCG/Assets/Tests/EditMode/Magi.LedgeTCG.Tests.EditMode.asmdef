@@ -3,6 +3,7 @@
     "rootNamespace": "Magi.LedgeTCG.Tests.EditMode",
     "references": [
         "Magi.LedgeTCG",
+        "Magi.LedgeTCG.Editor",
         "Magi.LedgeBoardGame",
         "Magi.UnityTools",
         "UnityEngine.TestRunner",

@@ -16,5 +16,6 @@ namespace Magi.LedgeTCG
         public Sprite art;
         public string wikiHash;
         [TextArea(3, 20)] public string rawContent;
+        [TextArea(5, 30)] public string bakedHtml;
     }
 }

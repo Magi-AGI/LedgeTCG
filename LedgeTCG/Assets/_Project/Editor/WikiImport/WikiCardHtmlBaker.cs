@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
+
+namespace Magi.LedgeTCG.Editor.WikiImport
+{
+    /// Editor-time DOM pass over a wiki-rendered LG_Card HTML payload,
+    /// producing a self-contained baked fragment ready for a minimal
+    /// HTML/CSS renderer (litehtml in M2b.3+). Delegates all color, value,
+    /// and CSS-string math to the runtime LedgeCardHtmlBaker primitives;
+    /// this class only orchestrates the tree walk.
+    ///
+    /// Input: the content field returned by WikiApiClient.GetCardAsync
+    /// with rendered=true — a fragment whose {{+field|content}} tokens
+    /// have been resolved by the wiki into .card-slot wrappers with the
+    /// concrete per-card values.
+    ///
+    /// Output: the same fragment with (a) inline styles applied to namebar,
+    /// bottombar, textbg, overlay, credits, and the card border; (b) color
+    /// info and rarity linkified; (c) rules-text variables substituted and
+    /// paragraphs flattened on <strong> boundaries; (d) tags rewritten as
+    /// pill links; (e) the warning banner appended when the combo is
+    /// invalid; (f) all &lt;script&gt; elements removed.
+    public static class WikiCardHtmlBaker
+    {
+        public static string BakeCardHtml(string renderedHtml)
+        {
+            if (string.IsNullOrEmpty(renderedHtml))
+                throw new ArgumentException("Rendered card HTML is empty.", nameof(renderedHtml));
+
+            var parser = new HtmlParser();
+            var doc = parser.ParseDocument(
+                "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
+            var card = doc.QuerySelector(".lg-card") as IHtmlElement
+                ?? throw new InvalidOperationException(
+                    ".lg-card element missing from rendered HTML");
+
+            var rawColors = ExtractDeclaredColors(card);
+            var names = LedgeCardHtmlBaker.SortColorNames(rawColors);
+            if (names.Count == 0) names = new[] { "ohm" };
+            var gradColors = LedgeCardHtmlBaker.SelectGradientColors(names);
+
+            var vars = ExtractCardVars(card, names);
+
+            ApplyStyles(card, gradColors);
+            RewriteColorInfo(doc, card.QuerySelector(".lg-card-colorinfo") as IHtmlElement, names);
+            LinkifyRarity(doc, card.QuerySelector(".lg-card-rarity") as IHtmlElement);
+
+            var warning = LedgeCardHtmlBaker.ValidateColorCombo(names);
+            if (!string.IsNullOrEmpty(warning))
+                AppendColorWarning(doc, warning);
+
+            var rules = card.QuerySelector(".lg-card-rules") as IHtmlElement;
+            if (rules != null)
+            {
+                rules.InnerHtml = LedgeCardHtmlBaker.SubstituteRulesVariables(rules.InnerHtml, vars);
+                MergeRulesParagraphs(rules);
+            }
+
+            RewriteTags(doc, doc.QuerySelector(".lg-card-tags-container") as IHtmlElement);
+
+            foreach (var s in doc.QuerySelectorAll("script").ToArray())
+                s.Remove();
+
+            return doc.Body.InnerHtml;
+        }
+
+        private static IEnumerable<string> ExtractDeclaredColors(IElement card)
+        {
+            var info = card.QuerySelector(".lg-card-colorinfo");
+            if (info == null) return Array.Empty<string>();
+            var items = info.QuerySelectorAll(".pointer-item");
+            if (items.Length > 0)
+                return items.Select(i => i.TextContent);
+            var txt = info.TextContent;
+            if (string.IsNullOrWhiteSpace(txt)) return Array.Empty<string>();
+            return txt.Split(new[] { ' ', ',', '\n', '\t', '\r' },
+                StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        private static IReadOnlyDictionary<string, string> ExtractCardVars(
+            IElement card, IReadOnlyList<string> names)
+        {
+            string TextOf(string selector, string fallback = "???")
+            {
+                var el = card.QuerySelector(selector);
+                var t = el?.TextContent.Trim();
+                return string.IsNullOrEmpty(t) ? fallback : t;
+            }
+
+            var ec = TextOf(".lg-card-cost");
+            var dv = TextOf(".lg-card-dark");
+            var lv = TextOf(".lg-card-light");
+            var cn = TextOf(".lg-card-name");
+            var cc = string.Join(", ", names);
+            var r  = TextOf(".lg-card-rarity");
+            var et = TextOf(".lg-card-energy-tone", "any");
+            var ecNum = LedgeCardHtmlBaker.ParseValueSuffix(ec);
+            var scale = LedgeCardHtmlBaker.ComputeScale(ecNum);
+            var s = scale.ToString(CultureInfo.InvariantCulture);
+            var sv = LedgeCardHtmlBaker.ComputeScaleValue(scale);
+
+            // Ordered so long names substitute before their short aliases
+            // would match inside the long form — matches the JS varMap order.
+            return new Dictionary<string, string>
+            {
+                { "energy_cost", ec }, { "ec", ec },
+                { "dark_value", dv },  { "dv", dv },
+                { "light_value", lv }, { "lv", lv },
+                { "scale", s },        { "s", s },
+                { "scale_value", sv }, { "sv", sv },
+                { "card_name", cn },   { "cn", cn },
+                { "card_color", cc },  { "cc", cc },
+                { "rarity", r },       { "r", r },
+                { "energy_tone", et }, { "et", et },
+            };
+        }
+
+        private static void ApplyStyles(IHtmlElement card, IReadOnlyList<string> gradColors)
+        {
+            var mainGrad = LedgeCardHtmlBaker.BuildMainGradientCss(gradColors);
+            var border   = LedgeCardHtmlBaker.BuildBorderColorCss(gradColors);
+            var textBg   = LedgeCardHtmlBaker.BuildTextBgCss(gradColors);
+            var flavor   = LedgeCardHtmlBaker.BuildFlavorOverlayCss(gradColors);
+
+            AppendStyle(card.QuerySelector(".lg-card-namebar"),   "background",   mainGrad);
+            AppendStyle(card.QuerySelector(".lg-card-bottombar"), "background",   mainGrad);
+            AppendStyle(card.QuerySelector(".lg-card-textbg"),    "background",   textBg);
+            AppendStyle(card.QuerySelector(".lg-card-overlay"),   "background",   flavor);
+            AppendStyle(card.QuerySelector(".lg-card-credits"),   "background",   border);
+            AppendStyle(card,                                      "border-color", border);
+        }
+
+        private static void AppendStyle(IElement el, string property, string value)
+        {
+            if (el == null || string.IsNullOrEmpty(value)) return;
+            var cur = (el.GetAttribute("style") ?? string.Empty).TrimEnd(';').Trim();
+            var prefix = cur.Length == 0 ? string.Empty : cur + "; ";
+            el.SetAttribute("style", prefix + property + ": " + value);
+        }
+
+        private static void RewriteColorInfo(
+            IDocument doc, IHtmlElement info, IReadOnlyList<string> names)
+        {
+            if (info == null || names == null || names.Count == 0) return;
+            info.InnerHtml = string.Empty;
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (i > 0) info.AppendChild(doc.CreateTextNode(", "));
+                var n = names[i];
+                var a = doc.CreateElement("a");
+                a.SetAttribute("href",
+                    "/Games+The_Ledge+Ledge_Card_Game+Color+" + Capitalize(n));
+                a.TextContent = n.ToUpperInvariant();
+                a.SetAttribute("style",
+                    "color: rgba(255,255,255,0.9); text-decoration: none");
+                info.AppendChild(a);
+            }
+        }
+
+        private static void LinkifyRarity(IDocument doc, IHtmlElement rarity)
+        {
+            if (rarity == null) return;
+            AppendStyle(rarity, "color", "#fff");
+            var text = rarity.TextContent.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            var a = doc.CreateElement("a");
+            a.SetAttribute("href",
+                "/Games+The_Ledge+Ledge_Card_Game+Rarity+" + text);
+            a.TextContent = text;
+            a.SetAttribute("style", "color: #fff; text-decoration: none");
+            rarity.InnerHtml = string.Empty;
+            rarity.AppendChild(a);
+        }
+
+        private static void AppendColorWarning(IDocument doc, string warning)
+        {
+            var container = doc.QuerySelector(".lg-card-warn-container");
+            if (container == null) return;
+            var warn = doc.CreateElement("div");
+            warn.SetAttribute("class", "lg-card-color-warn");
+            warn.TextContent = "\u26a0 " + warning;
+            container.AppendChild(warn);
+        }
+
+        /// Flattens the nested Decko <div><p> wrappers inside .lg-card-rules
+        /// into flowing <p> blocks, breaking only before <strong> keyword
+        /// headers. Port of the JS paragraph-merger walk.
+        private static void MergeRulesParagraphs(IHtmlElement rules)
+        {
+            var fragments = new List<(string type, string html)>();
+            void Walk(INode node)
+            {
+                if (node.NodeType == NodeType.Text)
+                {
+                    var t = node.TextContent;
+                    if (!string.IsNullOrWhiteSpace(t))
+                        fragments.Add(("text", t));
+                    return;
+                }
+                if (!(node is IElement el)) return;
+                var tag = el.TagName;
+                if (tag == "STRONG") { fragments.Add(("keyword", el.OuterHtml)); return; }
+                if (tag == "A" || tag == "EM" || tag == "SPAN" || tag == "B" || tag == "I")
+                { fragments.Add(("inline", el.OuterHtml)); return; }
+                foreach (var ch in el.ChildNodes) Walk(ch);
+            }
+            Walk(rules);
+            if (fragments.Count == 0) return;
+
+            var paragraphs = new List<string>();
+            var current = new StringBuilder();
+            foreach (var (type, html) in fragments)
+            {
+                if (type == "keyword" && current.Length > 0
+                    && !string.IsNullOrWhiteSpace(current.ToString()))
+                {
+                    paragraphs.Add(current.ToString());
+                    current.Clear();
+                }
+                if (current.Length > 0 && type == "text")
+                {
+                    char last = current[current.Length - 1];
+                    char first = html.Length > 0 ? html[0] : '\0';
+                    if (last != ' ' && last != '\n' && first != ' ')
+                        current.Append(' ');
+                }
+                current.Append(html);
+            }
+            if (current.Length > 0 && !string.IsNullOrWhiteSpace(current.ToString()))
+                paragraphs.Add(current.ToString());
+
+            var sb = new StringBuilder();
+            foreach (var p in paragraphs)
+                sb.Append("<p>").Append(p.Trim()).Append("</p>");
+            rules.InnerHtml = sb.ToString();
+        }
+
+        private static void RewriteTags(IDocument doc, IHtmlElement tagsContainer)
+        {
+            if (tagsContainer == null) return;
+            var items = tagsContainer.QuerySelectorAll(".pointer-item");
+            var wrapper = doc.CreateElement("div");
+            wrapper.SetAttribute("class", "lg-card-tags");
+
+            if (items.Length > 0)
+            {
+                foreach (var item in items)
+                    AppendTagLink(doc, wrapper, item.TextContent.Trim());
+            }
+            else
+            {
+                var raw = tagsContainer.TextContent.Trim();
+                if (!string.IsNullOrEmpty(raw))
+                {
+                    foreach (var line in raw.Split('\n'))
+                    {
+                        var trimmed = line.Trim();
+                        if (trimmed.Length > 0)
+                            AppendTagLink(doc, wrapper, trimmed);
+                    }
+                }
+            }
+            if (wrapper.ChildElementCount > 0)
+            {
+                tagsContainer.InnerHtml = string.Empty;
+                tagsContainer.AppendChild(wrapper);
+            }
+        }
+
+        private static void AppendTagLink(IDocument doc, IElement wrapper, string fullName)
+        {
+            if (string.IsNullOrEmpty(fullName)) return;
+            var parts = fullName.Split('+');
+            var shortName = parts[parts.Length - 1].Trim();
+            if (string.IsNullOrEmpty(shortName)) return;
+            var a = doc.CreateElement("a");
+            a.SetAttribute("class", "lg-card-tag");
+            a.TextContent = Capitalize(shortName);
+            a.SetAttribute("href", "/" + string.Join("+",
+                parts.Select(p => Capitalize(p.Trim()))).Replace(" ", "_"));
+            wrapper.AppendChild(a);
+        }
+
+        private static string Capitalize(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            return char.ToUpperInvariant(s[0]) + s.Substring(1);
+        }
+    }
+}

@@ -68,10 +68,19 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             return all;
         }
 
-        public async Task<CardDetail> GetCardAsync(string name, CancellationToken ct)
+        public Task<CardDetail> GetCardAsync(string name, CancellationToken ct) =>
+            GetCardAsync(name, rendered: false, ct);
+
+        /// When rendered is true, requests fully-resolved content with all
+        /// wiki includes expanded — required for baking because the card
+        /// template's {{+field|content}} placeholders are replaced with the
+        /// actual per-card values (cost, rarity, tones, etc.) inside
+        /// .card-slot wrappers.
+        public async Task<CardDetail> GetCardAsync(string name, bool rendered, CancellationToken ct)
         {
             RequireToken();
             var url = $"{baseUrl}/cards/{Uri.EscapeDataString(name)}";
+            if (rendered) url += "?rendered=true";
             using var req = Authorized(HttpMethod.Get, url);
             using var res = await http.SendAsync(req, ct);
             var text = await res.Content.ReadAsStringAsync();

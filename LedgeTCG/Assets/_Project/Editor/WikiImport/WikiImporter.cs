@@ -48,6 +48,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                 int totalAll = Math.Max(1, totalCards + totalKeywords);
                 int done = 0;
                 int created = 0, updated = 0, skipped = 0;
+                int bakeFailures = 0;
                 var writtenCardPaths = new HashSet<string>();
                 var writtenKeywordPaths = new HashSet<string>();
 
@@ -59,7 +60,30 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                         $"[{done + 1}/{totalAll}] LG_Card: {summary.Name}",
                         (float)done / totalAll);
                     var detail = await client.GetCardAsync(summary.Name, cts.Token);
-                    var outcome = UpsertCard(detail, writtenCardPaths);
+
+                    var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
+                    var existing = AssetDatabase.LoadAssetAtPath<LedgeCard>(assetPath);
+                    bool hashUnchanged = existing != null && existing.wikiHash == detail.UpdatedAt;
+                    bool hasBaked = existing != null && !string.IsNullOrEmpty(existing.bakedHtml);
+                    string bakedHtml = null;
+                    if (!hashUnchanged || !hasBaked)
+                    {
+                        try
+                        {
+                            var rendered = await client.GetCardAsync(
+                                summary.Name, rendered: true, cts.Token);
+                            bakedHtml = WikiCardHtmlBaker.BakeCardHtml(rendered.Content);
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogError(
+                                $"[LedgeTCG] Bake failed for '{summary.Name}': {ex.Message}. " +
+                                "Leaving existing bakedHtml untouched.");
+                            bakeFailures++;
+                        }
+                    }
+
+                    var outcome = UpsertCard(detail, bakedHtml, writtenCardPaths);
                     CountOutcome(outcome, ref created, ref updated, ref skipped);
                     done++;
                 }
@@ -86,6 +110,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                     $"[LedgeTCG] Wiki import complete: " +
                     $"{totalCards} cards + {totalKeywords} keywords. " +
                     $"Created {created}, updated {updated}, unchanged {skipped}. " +
+                    $"Bake failures: {bakeFailures}. " +
                     $"Reconciled: deleted {staleCards} stale Card assets, {staleKeywords} stale Keyword assets.");
             }
             catch (Exception ex)
@@ -101,17 +126,24 @@ namespace Magi.LedgeTCG.Editor.WikiImport
 
         private enum UpsertOutcome { Created, Updated, Unchanged }
 
-        private static UpsertOutcome UpsertCard(CardDetail detail, HashSet<string> writtenPaths)
+        private static UpsertOutcome UpsertCard(
+            CardDetail detail, string bakedHtml, HashSet<string> writtenPaths)
         {
             var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
             writtenPaths.Add(assetPath);
             var existing = AssetDatabase.LoadAssetAtPath<LedgeCard>(assetPath);
             if (existing != null)
             {
-                if (existing.wikiHash == detail.UpdatedAt) return UpsertOutcome.Unchanged;
-                existing.displayName = LeafName(detail.Name);
-                existing.wikiHash = detail.UpdatedAt;
-                existing.rawContent = detail.Content;
+                bool hashUnchanged = existing.wikiHash == detail.UpdatedAt;
+                bool bakeUpdated = bakedHtml != null && bakedHtml != existing.bakedHtml;
+                if (hashUnchanged && !bakeUpdated) return UpsertOutcome.Unchanged;
+                if (!hashUnchanged)
+                {
+                    existing.displayName = LeafName(detail.Name);
+                    existing.wikiHash = detail.UpdatedAt;
+                    existing.rawContent = detail.Content;
+                }
+                if (bakedHtml != null) existing.bakedHtml = bakedHtml;
                 EditorUtility.SetDirty(existing);
                 return UpsertOutcome.Updated;
             }
@@ -119,6 +151,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             created.displayName = LeafName(detail.Name);
             created.wikiHash = detail.UpdatedAt;
             created.rawContent = detail.Content;
+            if (bakedHtml != null) created.bakedHtml = bakedHtml;
             AssetDatabase.CreateAsset(created, assetPath);
             return UpsertOutcome.Created;
         }
