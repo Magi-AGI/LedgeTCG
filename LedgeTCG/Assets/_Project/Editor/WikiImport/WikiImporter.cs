@@ -156,6 +156,9 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             {
                 var path = AssetDatabase.GUIDToAssetPath(guid);
                 if (writtenPaths.Contains(path)) continue;
+                Debug.LogWarning(
+                    $"[LedgeTCG] Deleting stale {typeof(T).Name} asset not in wiki snapshot: {path}. " +
+                    "Any scene/prefab reference to it will become missing.");
                 if (AssetDatabase.DeleteAsset(path)) deleted++;
             }
             return deleted;

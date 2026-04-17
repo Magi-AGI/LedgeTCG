@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using Magi.LedgeBoardGame.Models;
 using TMPro;
 using UnityEngine;
@@ -17,6 +18,7 @@ namespace Magi.LedgeTCG
 
         private TextMeshPro nameLabel;
         private Coroutine activeTween;
+        private readonly List<Material> ownedMaterials = new();
 
         public void Build(LedgeCardId id, LedgeCard data)
         {
@@ -90,6 +92,13 @@ namespace Magi.LedgeTCG
             }
         }
 
+        private void OnDestroy()
+        {
+            foreach (var mat in ownedMaterials)
+                if (mat != null) Destroy(mat);
+            ownedMaterials.Clear();
+        }
+
         private static Color ToneToColor(Tone tone) => tone switch
         {
             Tone.Light => new Color(0.92f, 0.90f, 0.82f),
@@ -107,6 +116,7 @@ namespace Magi.LedgeTCG
             quad.transform.localScale = new Vector3(WidthUnits, HeightUnits, 1f);
             Destroy(quad.GetComponent<Collider>());
             var mat = new Material(shader) { color = color };
+            ownedMaterials.Add(mat);
             quad.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
     }

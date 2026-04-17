@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Magi.LedgeTCG
@@ -13,6 +14,8 @@ namespace Magi.LedgeTCG
         public float OutlineWidth = 0.01f;
 
         public LedgeZone Zone { get; private set; }
+
+        private readonly List<Material> ownedMaterials = new();
 
         public void Initialize(LedgeZone zone)
         {
@@ -35,10 +38,18 @@ namespace Magi.LedgeTCG
             return new Vector3(hex.x, y, hex.y);
         }
 
+        private void OnDestroy()
+        {
+            foreach (var mat in ownedMaterials)
+                if (mat != null) Destroy(mat);
+            ownedMaterials.Clear();
+        }
+
         private void BuildHexOutlines()
         {
             var shader = Shader.Find("Universal Render Pipeline/Unlit");
             var mat = new Material(shader) { color = OutlineColor };
+            ownedMaterials.Add(mat);
             foreach (var space in Zone.Grid.Spaces)
             {
                 var go = new GameObject($"Hex_{space.Id}");
