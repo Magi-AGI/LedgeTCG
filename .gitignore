@@ -142,3 +142,10 @@ Thumbs.db
 # revisit once designs stabilize.
 **/Assets/_Project/Resources/Ledge/
 **/Assets/_Project/Resources/Ledge.meta
+
+# Editor tooling + artifacts (weekly cleanup)
+Packages/com.coplaydev.unity-mcp/
+ProjectSettings/Packages/com.unity.probuilder/
+Screenshots/
+board-capture.png
+test-results.txt
