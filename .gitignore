@@ -90,6 +90,14 @@
 */[Aa]ssets/Unity.VisualScripting.Generated/VisualScripting.Core/Property Providers
 */[Aa]ssets/Unity.VisualScripting.Generated/VisualScripting.Core/Property Providers.meta
 
+# Editor tooling / vendored packages (weekly cleanup) — project nested one level, anchor with */
+*/[Aa]ssets/Plugins/Roslyn/
+*/[Aa]ssets/Plugins/Roslyn.meta
+*/[Aa]ssets/[Ss]creenshots/
+*/[Aa]ssets/[Ss]creenshots.meta
+*/Packages/com.coplaydev.unity-mcp/
+*/ProjectSettings/Packages/com.unity.probuilder/
+
 # Auto-generated scenes by play mode tests
 */[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
 
