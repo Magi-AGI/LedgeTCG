@@ -28,6 +28,13 @@ namespace Magi.LedgeTCG
         [Min(1)] public int zoneWidth = 3;
         [Min(1)] public int zoneHeight = 3;
 
+        [Header("Encounter")]
+        [Tooltip("The encounter owns the scale (CP004 decision #5). One energy counter is worth "
+                 + "10^encounterScale against a card's printed threshold, so a Scale-3 encounter "
+                 + "makes one counter worth 1000. Scale is never derived from card data. "
+                 + "Escalation is modelled as moving to a higher-scale encounter.")]
+        [Min(0)] public int encounterScale;
+
         [Header("Players (one zone each, in order)")]
         public List<PlayerConfig> players = new();
 

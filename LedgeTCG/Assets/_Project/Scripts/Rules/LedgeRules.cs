@@ -54,6 +54,9 @@ namespace Magi.LedgeTCG
                 case LedgeMoveEnergyAction move:
                     ApplyMoveEnergy(state, move);
                     break;
+                case LedgeFightAction fight:
+                    ApplyFight(state, fight);
+                    break;
                 default:
                     throw new NotSupportedException(
                         $"Action kind {action.GetType().Name} is not handled yet");
@@ -77,18 +80,42 @@ namespace Magi.LedgeTCG
             }
         }
 
+        /// Walks the three-step turn: CardPlacement → EnergyPlacement →
+        /// Execution → (rotate) CardPlacement. Execution was inserted by
+        /// CP004 decision #3 as the phase where declared-intent actions
+        /// resolve. The draw still fires only on the rotation back into
+        /// CardPlacement, so the extra step does not hand out an extra card.
         private static void ApplyPass(LedgeGameState state)
         {
-            if (state.TurnStep == LedgeTurnStep.CardPlacement)
+            switch (state.TurnStep)
             {
-                state.SetTurnStep(LedgeTurnStep.EnergyPlacement);
-                state.GrantEnergyBudget(1, 1);
-                return;
+                case LedgeTurnStep.CardPlacement:
+                    state.SetTurnStep(LedgeTurnStep.EnergyPlacement);
+                    state.GrantEnergyBudget(1, 1);
+                    return;
+
+                case LedgeTurnStep.EnergyPlacement:
+                    // Unspent energy does not carry into Execution — the
+                    // budget belongs to the placement step that granted it.
+                    state.SetTurnStep(LedgeTurnStep.Execution);
+                    state.GrantEnergyBudget(0, 0);
+                    return;
+
+                case LedgeTurnStep.Execution:
+                    state.SetTurnStep(LedgeTurnStep.CardPlacement);
+                    state.GrantEnergyBudget(0, 0);
+                    state.AdvanceTurn();
+                    DrawForActivePlayer(state);
+                    return;
+
+                default:
+                    // Fail loudly rather than rotating. A future turn step
+                    // that nobody wired up here would otherwise silently end
+                    // the turn and deal a card, which surfaces later as a
+                    // mysterious extra draw rather than as this throw.
+                    throw new InvalidOperationException(
+                        $"Pass has no handling for turn step {state.TurnStep}");
             }
-            state.SetTurnStep(LedgeTurnStep.CardPlacement);
-            state.GrantEnergyBudget(0, 0);
-            state.AdvanceTurn();
-            DrawForActivePlayer(state);
         }
 
         private static void DrawForActivePlayer(LedgeGameState state)
@@ -155,13 +182,98 @@ namespace Magi.LedgeTCG
 
             state.ConsumeEnergyBudget(action.Tone);
             space.Energy.ResolveEntry(action.Tone, 1);
+
+            // No threshold resolution here, deliberately. CP003 Lake
+            // decision #1: energy accumulates passively, and a major
+            // state change requires a declared action carrying intent.
+            // Destruction now happens only under ApplyFight. The energy
+            // stays on the space until some declared intent spends it.
+        }
+
+        /// Fight / Attack — the first declared-intent action (CP003
+        /// decisions #1 and #3). The acting card pays one Down, applies a
+        /// single dark counter to the target space, and only then may
+        /// threshold destruction resolve.
+        ///
+        /// Unlike MoveEnergy this crosses zones: the target may sit in
+        /// any player's zone. That is the whole point — it is the only
+        /// route to an opponent's card.
+        ///
+        /// Every check runs before any mutation, so a rejected Fight
+        /// leaves both the attacker and the target untouched.
+        private static void ApplyFight(LedgeGameState state, LedgeFightAction action)
+        {
+            if (state.TurnStep != LedgeTurnStep.Execution)
+                throw new InvalidOperationException(
+                    $"Fight is only legal during Execution (current step: {state.TurnStep})");
+
+            if (!state.TryGetCardState(action.AttackerCardId, out var attacker))
+                throw new InvalidOperationException(
+                    $"Attacker {action.AttackerCardId} is not on the grid");
+
+            if (attacker.OwnerIndex != action.PlayerIndex)
+                throw new InvalidOperationException(
+                    $"Card {action.AttackerCardId} is owned by player {attacker.OwnerIndex}, "
+                    + $"not the acting player {action.PlayerIndex}");
+
+            // The Down cost must be payable up front. An unconscious card
+            // is at the bottom of the ladder and has nothing left to spend.
+            if (!attacker.Orientation.CanDown())
+                throw new InvalidOperationException(
+                    $"Attacker {action.AttackerCardId} is {attacker.Orientation} and cannot pay the Down cost to Fight");
+
+            var space = state.GetSpaceAt(action.TargetPosition);
+            if (!space.IsOccupied)
+                throw new InvalidOperationException(
+                    $"Fight requires an occupied target; ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is empty");
+
+            // CP004 decision #1: you may fight enemies and neutrals, never
+            // allies. Destruction resolves against the whole space, so a
+            // space holding ANY ally is off limits — otherwise the Fight
+            // would be friendly fire on everything stacked there.
+            for (int i = 0; i < space.Cards.Count; i++)
+            {
+                if (!state.TryGetCardState(space.Cards[i], out var occupant)) continue;
+                if (!IsAllyOf(state, occupant, action.PlayerIndex)) continue;
+                throw new InvalidOperationException(
+                    $"Fight cannot target allied card {occupant.Id} at "
+                    + $"({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId})");
+            }
+
+            attacker.Down();
+            space.Energy.ResolveEntry(Tone.Dark, 1);
             ResolveThresholdDestruction(state, space);
         }
 
-        /// Physical-mode destruction (V1): after any energy mutation on a
-        /// space, every card whose Light threshold is at-or-below the
-        /// space's current DarkCount is enqueued for destruction to its
-        /// owner's discard. Snapshot the space's card ids from the
+        /// Alliance test (CP004 decision #1). Cards sharing a non-neutral
+        /// controller are allies; a card is therefore its own ally, which
+        /// is what makes self-targeting illegal. Cards controlled by a
+        /// Neutral player are neither allies nor enemies — not even of
+        /// each other — so they are always fair game.
+        ///
+        /// Control is read from OwnerIndex because the model has no
+        /// separate controller field yet. Once social Convert lands and
+        /// control can diverge from ownership, this is the single place
+        /// that has to start asking "who controls it" instead.
+        private static bool IsAllyOf(LedgeGameState state, LedgeCardState card, int playerIndex)
+        {
+            if (card.OwnerIndex != playerIndex) return false;
+            return !state.Players[card.OwnerIndex].IsNeutral;
+        }
+
+        /// Physical-mode destruction. Called only from a declared-intent
+        /// action (currently ApplyFight) — never from passive energy
+        /// placement, per CP003 Lake decision #1.
+        ///
+        /// Every card whose Light threshold is at-or-below the space's
+        /// current dark MAGNITUDE is enqueued for destruction to its
+        /// owner's discard. Magnitude is the counter count scaled by
+        /// 10^EncounterScale (CP003 decision #4), so at Scale 3 a single
+        /// dark counter carries 1000 and satisfies a printed 1K
+        /// threshold. At the default Scale 0 a counter is worth 1 and
+        /// this reduces to the original raw-count comparison.
+        ///
+        /// Snapshot the space's card ids from the
         /// pre-destruction stack because drain-time removal rewrites it.
         /// When at least one card breaches, the space's energy clears
         /// in a single reset event (not gradual). Actual RemoveCard +
@@ -171,6 +283,7 @@ namespace Magi.LedgeTCG
             if (space.Cards.IsEmpty) return;
             int darkCount = space.Energy.DarkCount;
             if (darkCount <= 0) return;
+            long darkMagnitude = LedgeEncounterScale.Magnitude(darkCount, state.EncounterScale);
 
             List<LedgeCardId> destroyed = null;
             for (int i = 0; i < space.Cards.Count; i++)
@@ -178,7 +291,7 @@ namespace Magi.LedgeTCG
                 var id = space.Cards[i];
                 if (!state.TryGetCardState(id, out var cs)) continue;
                 if (cs.Light <= 0) continue;
-                if (darkCount < cs.Light) continue;
+                if (darkMagnitude < cs.Light) continue;
                 if (!CanBeDestroyed(cs, state)) continue;
                 (destroyed ??= new List<LedgeCardId>()).Add(id);
             }

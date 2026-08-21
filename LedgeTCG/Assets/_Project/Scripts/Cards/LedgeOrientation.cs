@@ -28,5 +28,58 @@ namespace Magi.LedgeTCG
 
         public static LedgeOrientation RotateCounterClockwise(this LedgeOrientation o) =>
             (LedgeOrientation)(((byte)o & FaceBit) | ((((byte)o & RotationMask) + 3) & RotationMask));
+
+        // ---- Down ladder and its vocabulary (CP003 Lake decision #2) ----
+        //
+        //   face-up upright     = standing up
+        //   face-up sideways    = kneeling / step-down (90 degrees)
+        //   face-up upside-down = confused
+        //   face-down           = unconscious / sleeping
+        //
+        // Down is a ONE-WAY ladder that bottoms out at unconscious, which
+        // is what makes it usable as a cost. It is not RotateClockwise:
+        // that cycles all four rotations forever and never flips.
+        //
+        // Down is also NOT "Out". Out is a separate action that moves a
+        // card backward on the 2D plane toward the back lines. Down only
+        // ever touches orientation.
+
+        public static bool IsStandingUp(this LedgeOrientation o) =>
+            o == LedgeOrientation.FaceUpUpright;
+
+        /// Either 90-degree face-up state. Lake's vocabulary treats
+        /// "sideways" as a single rung, so both turn directions qualify.
+        public static bool IsKneeling(this LedgeOrientation o) =>
+            o == LedgeOrientation.FaceUpSideRight || o == LedgeOrientation.FaceUpSideLeft;
+
+        public static bool IsConfused(this LedgeOrientation o) =>
+            o == LedgeOrientation.FaceUpUpsideDown;
+
+        public static bool IsUnconscious(this LedgeOrientation o) => o.IsFaceDown();
+
+        /// False once the card is unconscious — the bottom of the ladder.
+        public static bool CanDown(this LedgeOrientation o) => o.IsFaceUp();
+
+        /// Steps one rung down the ladder. Throws when already
+        /// unconscious; callers paying Down as a cost should gate on
+        /// CanDown first so the rejection surfaces as an illegal action
+        /// rather than a silent no-op.
+        public static LedgeOrientation Down(this LedgeOrientation o)
+        {
+            switch (o)
+            {
+                case LedgeOrientation.FaceUpUpright:
+                    return LedgeOrientation.FaceUpSideRight;
+                // Both sideways states are one rung above confused.
+                case LedgeOrientation.FaceUpSideRight:
+                case LedgeOrientation.FaceUpSideLeft:
+                    return LedgeOrientation.FaceUpUpsideDown;
+                case LedgeOrientation.FaceUpUpsideDown:
+                    return LedgeOrientation.FaceDownUpright;
+                default:
+                    throw new System.InvalidOperationException(
+                        $"{o} is already unconscious and cannot be Downed further");
+            }
+        }
     }
 }

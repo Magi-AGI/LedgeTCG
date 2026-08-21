@@ -49,6 +49,12 @@ namespace Magi.LedgeTCG.Tests.PlayMode
                 Assert.AreEqual(LedgeTurnStep.EnergyPlacement, c.State.TurnStep);
                 Assert.AreEqual(0, c.State.ActivePlayerIndex);
 
+                // CP004 decision #3: Execution sits between EnergyPlacement
+                // and the rotation to the next player.
+                Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
+                Assert.AreEqual(LedgeTurnStep.Execution, c.State.TurnStep);
+                Assert.AreEqual(0, c.State.ActivePlayerIndex);
+
                 Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
                 Assert.AreEqual(LedgeTurnStep.CardPlacement, c.State.TurnStep);
                 Assert.AreEqual(1, c.State.ActivePlayerIndex);
@@ -173,7 +179,10 @@ namespace Magi.LedgeTCG.Tests.PlayMode
                 Assert.AreEqual(1, c.State.GetSpaceAt(playPos).Energy.LightCount);
                 Assert.AreEqual(0, c.State.LightEnergyRemaining);
 
-                // Pass out of EP → rotate to Bob; Bob draws his opening card.
+                // Pass out of EP → Execution, then out of Execution →
+                // rotate to Bob; Bob draws his opening card.
+                Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
+                Assert.AreEqual(LedgeTurnStep.Execution, c.State.TurnStep);
                 Assert.IsTrue(c.TryApply(new LedgePassAction(0)));
                 Assert.AreEqual(1, c.State.ActivePlayerIndex);
                 Assert.AreEqual(LedgeTurnStep.CardPlacement, c.State.TurnStep);

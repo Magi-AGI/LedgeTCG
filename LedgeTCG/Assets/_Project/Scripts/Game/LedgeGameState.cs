@@ -25,6 +25,13 @@ namespace Magi.LedgeTCG
         public int ActivePlayerIndex { get; private set; }
         public int TurnNumber { get; private set; }
         public LedgeTurnStep TurnStep { get; private set; }
+
+        /// Encounter scale for this match. One energy counter is worth
+        /// 10^EncounterScale when compared against a card's printed
+        /// threshold — see LedgeEncounterScale. Defaults to 0 (a counter
+        /// is worth 1), which keeps every pre-scale fixture behaving
+        /// exactly as before.
+        public int EncounterScale { get; private set; }
         public LedgeResolutionQueue ResolutionQueue { get; } = new();
         public LedgeRng Rng { get; } = new(0);
         public int? WinnerIndex { get; private set; }
@@ -171,6 +178,18 @@ namespace Magi.LedgeTCG
         }
 
         public void SetTurnStep(LedgeTurnStep step) => TurnStep = step;
+
+        /// Sets the match's encounter scale. Validated here rather than
+        /// at comparison time so an out-of-range scale fails when it is
+        /// configured, not mid-resolution.
+        public void SetEncounterScale(int encounterScale)
+        {
+            if (encounterScale < 0 || encounterScale > LedgeEncounterScale.MaxScale)
+                throw new ArgumentOutOfRangeException(
+                    nameof(encounterScale), encounterScale,
+                    $"Encounter scale must be between 0 and {LedgeEncounterScale.MaxScale}");
+            EncounterScale = encounterScale;
+        }
 
         /// Sets TurnNumber directly. Used by scenarios / save-game restore
         /// to jump into mid-match states; normal flow increments via

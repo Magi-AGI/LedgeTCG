@@ -51,6 +51,13 @@ namespace Magi.LedgeTCG
 
         public void SetOrientation(LedgeOrientation orientation) => Orientation = orientation;
         public void Flip() => Orientation = Orientation.Flip();
+
+        /// Steps this card one rung down the Down ladder (standing →
+        /// kneeling → confused → unconscious). Orientation-only: never
+        /// touches Position or StackIndex, because Down is not Out.
+        /// Throws when the card is already unconscious.
+        public void Down() => Orientation = Orientation.Down();
+
         public void RotateClockwise() => Orientation = Orientation.RotateClockwise();
         public void RotateCounterClockwise() => Orientation = Orientation.RotateCounterClockwise();
 

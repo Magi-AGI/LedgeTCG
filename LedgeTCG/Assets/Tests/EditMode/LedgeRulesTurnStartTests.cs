@@ -76,15 +76,14 @@ namespace Magi.LedgeTCG.Tests.EditMode
         }
 
         [Test]
-        public void Pass_EP_to_CP_draws_for_new_active_player()
+        public void Pass_Execution_to_CP_draws_for_new_active_player()
         {
             var s = TwoPlayerState();
             s.Players[1].Deck.Add(new LedgeCardId(20));
             s.Players[1].Deck.Add(new LedgeCardId(21));
 
-            // Alice: CP → EP → CP (rotates to Bob, Bob draws)
-            LedgeRules.Apply(s, new LedgePassAction(0));
-            LedgeRules.Apply(s, new LedgePassAction(0));
+            // Alice: CP → EP → Execution → CP (rotates to Bob, Bob draws)
+            for (int i = 0; i < 3; i++) LedgeRules.Apply(s, new LedgePassAction(0));
 
             Assert.AreEqual(1, s.ActivePlayerIndex);
             Assert.AreEqual(1, s.Players[1].Hand.Count);
@@ -92,11 +91,26 @@ namespace Magi.LedgeTCG.Tests.EditMode
         }
 
         [Test]
-        public void Pass_EP_to_CP_with_empty_deck_is_silent_noop()
+        public void Draw_fires_only_on_the_rotation_into_CardPlacement()
+        {
+            // Guard against the extra step handing out an extra draw.
+            var s = TwoPlayerState();
+            s.Players[1].Deck.Add(new LedgeCardId(20));
+            s.Players[1].Deck.Add(new LedgeCardId(21));
+
+            LedgeRules.Apply(s, new LedgePassAction(0)); // CP → EP
+            Assert.AreEqual(0, s.Players[1].Hand.Count);
+            LedgeRules.Apply(s, new LedgePassAction(0)); // EP → Execution
+            Assert.AreEqual(0, s.Players[1].Hand.Count, "Execution entry must not draw");
+            LedgeRules.Apply(s, new LedgePassAction(0)); // Execution → rotate
+            Assert.AreEqual(1, s.Players[1].Hand.Count);
+        }
+
+        [Test]
+        public void Pass_Execution_to_CP_with_empty_deck_is_silent_noop()
         {
             var s = TwoPlayerState();
-            LedgeRules.Apply(s, new LedgePassAction(0));
-            LedgeRules.Apply(s, new LedgePassAction(0));
+            for (int i = 0; i < 3; i++) LedgeRules.Apply(s, new LedgePassAction(0));
 
             Assert.AreEqual(1, s.ActivePlayerIndex);
             Assert.AreEqual(0, s.Players[1].Hand.Count);
@@ -112,12 +126,10 @@ namespace Magi.LedgeTCG.Tests.EditMode
             s.Players[1].Deck.Add(new LedgeCardId(21));
 
             LedgeRules.StartMatch(s);
-            // Alice's turn 0: CP → EP → CP rotation to Bob (Bob draws)
-            LedgeRules.Apply(s, new LedgePassAction(0));
-            LedgeRules.Apply(s, new LedgePassAction(0));
-            // Bob's turn 0: CP → EP → CP rotation back to Alice (Alice draws again)
-            LedgeRules.Apply(s, new LedgePassAction(1));
-            LedgeRules.Apply(s, new LedgePassAction(1));
+            // Alice's turn 0: CP → EP → Execution → rotation to Bob (Bob draws)
+            for (int i = 0; i < 3; i++) LedgeRules.Apply(s, new LedgePassAction(0));
+            // Bob's turn 0: CP → EP → Execution → rotation to Alice (Alice draws again)
+            for (int i = 0; i < 3; i++) LedgeRules.Apply(s, new LedgePassAction(1));
 
             Assert.AreEqual(2, s.Players[0].Hand.Count);
             Assert.AreEqual(1, s.Players[1].Hand.Count);

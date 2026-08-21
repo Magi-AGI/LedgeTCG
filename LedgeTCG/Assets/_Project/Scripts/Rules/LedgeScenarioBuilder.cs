@@ -37,6 +37,9 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException("Scenario must define at least one player");
 
             state.SetRngSeed(scenario.initialRngSeed);
+            // The encounter owns the scale (CP004 decision #5) — it comes
+            // from the authored scenario, never from card data.
+            state.SetEncounterScale(scenario.encounterScale);
 
             var catalog = new Dictionary<LedgeCardId, LedgeCard>();
             var allIds = new List<LedgeCardId>();

@@ -3,23 +3,31 @@ using NUnit.Framework;
 
 namespace Magi.LedgeTCG.Tests.EditMode
 {
-    /// Threshold destruction (M4.4a, Physical mode). After every energy
-    /// mutation on a hex-space, every card whose Light threshold is at-
-    /// or-below the space's current DarkCount is destroyed to its owner's
-    /// discard. High Light = tougher, NOT healthier — the counter-
-    /// intuitive inversion from the wiki damage model. The space's energy
-    /// clears in a single reset event on any breach, not gradually.
+    /// Threshold destruction mechanics (Physical mode). Every card whose
+    /// Light threshold is at-or-below the space's dark magnitude is
+    /// destroyed to its OWNER's discard. High Light = tougher, NOT
+    /// healthier — the counter-intuitive inversion from the wiki damage
+    /// model. The space's energy clears in a single reset event on any
+    /// breach, not gradually.
+    ///
+    /// Trigger history: these originally fired from passive
+    /// LedgeMoveEnergyAction. CP003 moved them behind the declared-intent
+    /// LedgeFightAction (passive energy only accumulates now — see
+    /// LedgeRulesPassiveEnergyTests). CP004 then moved Fight into the
+    /// Execution phase and made allied targets illegal, so every target
+    /// here is enemy-owned. The destruction mechanics themselves are
+    /// unchanged throughout.
     public class LedgeRulesDestructionTests
     {
-        private static LedgeGameState TwoPlayerSetupInEP(out LedgePosition aliceCentre)
+        private static LedgeGameState TwoPlayerSetupInExecution(out LedgePosition centre)
         {
-            aliceCentre = new LedgePosition(0, 4);
+            centre = new LedgePosition(0, 4);
             var s = new LedgeGameState();
             s.AddPlayer(new LedgePlayer(0, "Alice"));
             s.AddPlayer(new LedgePlayer(1, "Bob"));
             s.AddZone(new LedgeZone(0, 0, 3, 3));
             s.AddZone(new LedgeZone(1, 1, 3, 3));
-            s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
+            s.SetTurnStep(LedgeTurnStep.Execution);
             s.GrantEnergyBudget(99, 99);
             return s;
         }
@@ -37,31 +45,45 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 dark));
         }
 
-        [Test]
-        public void Dark_placement_reaching_Light_threshold_destroys_card_and_clears_energy()
+        /// Seats a standing card the acting player can spend a Down on.
+        /// Light 0 keeps it out of every breach scan, so it never
+        /// perturbs the assertion under test.
+        private static LedgeCardId SeatAttacker(
+            LedgeGameState s, int ownerIndex, LedgePosition at)
         {
-            var s = TwoPlayerSetupInEP(out var pos);
-            PlaceCard(s, 100, 0, pos, light: 1);
+            var id = new LedgeCardId(9000 + ownerIndex);
+            s.PlaceCard(new LedgeCardState(
+                id, ownerIndex, LedgeOrientation.FaceUpUpright, at, stackIndex: 0, light: 0));
+            return id;
+        }
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
+        [Test]
+        public void Fight_reaching_Light_threshold_destroys_card_and_clears_energy()
+        {
+            var s = TwoPlayerSetupInExecution(out var pos);
+            PlaceCard(s, 100, 1, pos, light: 1);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.Contains(new LedgeCardId(100), s.Players[0].Discard);
+            Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
             var stack = s.GetSpaceAt(pos).Energy;
             Assert.IsTrue(stack.IsEmpty, "Energy must clear on breach");
             Assert.IsNull(stack.BottomTone);
         }
 
         [Test]
-        public void Dark_placement_below_Light_threshold_leaves_card_on_grid()
+        public void Fight_below_Light_threshold_leaves_card_on_grid()
         {
-            var s = TwoPlayerSetupInEP(out var pos);
-            PlaceCard(s, 100, 0, pos, light: 3);
+            var s = TwoPlayerSetupInExecution(out var pos);
+            PlaceCard(s, 100, 1, pos, light: 3);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.IsEmpty(s.Players[0].Discard);
+            Assert.IsEmpty(s.Players[1].Discard);
             var stack = s.GetSpaceAt(pos).Energy;
             Assert.AreEqual(1, stack.DarkCount);
             Assert.AreEqual(Tone.Dark, stack.BottomTone);
@@ -70,16 +92,17 @@ namespace Magi.LedgeTCG.Tests.EditMode
         [Test]
         public void Stacked_cards_only_breached_threshold_is_destroyed()
         {
-            var s = TwoPlayerSetupInEP(out var pos);
-            PlaceCard(s, 100, 0, pos, light: 1);
-            PlaceCard(s, 101, 0, pos, light: 5);
+            var s = TwoPlayerSetupInExecution(out var pos);
+            PlaceCard(s, 100, 1, pos, light: 1);
+            PlaceCard(s, 101, 1, pos, light: 5);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
 
             // DarkCount=1 breaches Light=1 only; Light=5 survives. Energy
             // clears once even when only one card is destroyed.
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.Contains(new LedgeCardId(100), s.Players[0].Discard);
+            Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(101)));
             Assert.IsTrue(s.GetSpaceAt(pos).Energy.IsEmpty);
         }
@@ -87,26 +110,28 @@ namespace Magi.LedgeTCG.Tests.EditMode
         [Test]
         public void Stacked_cards_both_breached_both_destroyed_with_single_energy_clear()
         {
-            var s = TwoPlayerSetupInEP(out var pos);
-            PlaceCard(s, 100, 0, pos, light: 1);
-            PlaceCard(s, 101, 0, pos, light: 1);
+            var s = TwoPlayerSetupInExecution(out var pos);
+            PlaceCard(s, 100, 1, pos, light: 1);
+            PlaceCard(s, 101, 1, pos, light: 1);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(101)));
-            Assert.Contains(new LedgeCardId(100), s.Players[0].Discard);
-            Assert.Contains(new LedgeCardId(101), s.Players[0].Discard);
+            Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
+            Assert.Contains(new LedgeCardId(101), s.Players[1].Discard);
             Assert.IsTrue(s.GetSpaceAt(pos).Energy.IsEmpty);
         }
 
         [Test]
         public void Destruction_restricted_to_space_touched_by_the_action()
         {
-            var s = TwoPlayerSetupInEP(out var touched);
+            var s = TwoPlayerSetupInExecution(out var touched);
             var other = new LedgePosition(0, 0);
-            PlaceCard(s, 100, 0, touched, light: 1);
-            PlaceCard(s, 200, 0, other, light: 1);
+            PlaceCard(s, 100, 1, touched, light: 1);
+            PlaceCard(s, 200, 1, other, light: 1);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 1));
 
             // Latent DarkCount on the untouched space — already at breach
             // level — must NOT trigger destruction. Only the touched space
@@ -115,7 +140,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             otherSpace.Energy.SetCount(Tone.Dark, 5);
             otherSpace.Energy.BottomTone = Tone.Dark;
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, touched));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, touched));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(200)));
@@ -126,15 +151,16 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Destruction_routes_to_card_owner_discard_regardless_of_zone()
         {
             // Edge case: Alice's card pre-placed on Bob's zone via a
-            // scenario path. Bob acts and breaches it. Routing must follow
-            // the card's OwnerIndex, not the zone owner.
+            // scenario path. Bob fights it — legal, since it is enemy-owned
+            // from Bob's side. Routing must follow the card's OwnerIndex,
+            // not the zone owner.
             var s = new LedgeGameState();
             s.AddPlayer(new LedgePlayer(0, "Alice"));
             s.AddPlayer(new LedgePlayer(1, "Bob"));
             s.AddZone(new LedgeZone(0, 0, 3, 3));
             s.AddZone(new LedgeZone(1, 1, 3, 3));
             s.SetActivePlayer(1);
-            s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
+            s.SetTurnStep(LedgeTurnStep.Execution);
             s.GrantEnergyBudget(1, 1);
 
             var bobZonePos = new LedgePosition(1, 4);
@@ -145,16 +171,20 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 bobZonePos,
                 stackIndex: 0,
                 light: 1));
+            var attacker = SeatAttacker(s, 1, new LedgePosition(1, 0));
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(1, Tone.Dark, bobZonePos));
+            LedgeRules.Apply(s, new LedgeFightAction(1, attacker, bobZonePos));
 
             Assert.Contains(new LedgeCardId(100), s.Players[0].Discard);
             Assert.IsEmpty(s.Players[1].Discard);
         }
 
         [Test]
-        public void Destroying_a_core_via_threshold_triggers_opponent_win()
+        public void Destroying_an_enemy_core_via_threshold_triggers_a_win()
         {
+            // CP004: this used to have Alice fight her own core, which is
+            // now illegal (allies). Rewritten as the real shape — Alice
+            // kills Bob's core and wins.
             var s = new LedgeGameState();
             var alice = new LedgePlayer(0, "Alice") { CoreCardId = new LedgeCardId(100) };
             var bob = new LedgePlayer(1, "Bob") { CoreCardId = new LedgeCardId(200) };
@@ -168,38 +198,42 @@ namespace Magi.LedgeTCG.Tests.EditMode
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200), 1, LedgeOrientation.FaceUpUpright,
                 new LedgePosition(1, 4), stackIndex: 0, light: 1));
-            s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
+            s.SetTurnStep(LedgeTurnStep.Execution);
             s.GrantEnergyBudget(1, 1);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, new LedgePosition(0, 4)));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, new LedgePosition(1, 4)));
 
             Assert.IsTrue(s.IsGameOver);
-            Assert.AreEqual(1, s.WinnerIndex);
-            Assert.Contains(new LedgeCardId(100), s.Players[0].Discard);
+            Assert.AreEqual(0, s.WinnerIndex);
+            Assert.Contains(new LedgeCardId(200), s.Players[1].Discard);
         }
 
         [Test]
-        public void Card_with_Light_zero_is_not_destroyed_by_dark_energy()
+        public void Card_with_Light_zero_is_not_destroyed_by_a_Fight()
         {
             // Light=0 is the "no threshold set" sentinel (wiki import may
             // leave it unset). Treat as indestructible-by-threshold rather
             // than instantly-destroyed at DarkCount=0.
-            var s = TwoPlayerSetupInEP(out var pos);
-            PlaceCard(s, 100, 0, pos, light: 0);
+            var s = TwoPlayerSetupInExecution(out var pos);
+            PlaceCard(s, 100, 1, pos, light: 0);
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
 
-            LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.AreEqual(1, s.GetSpaceAt(pos).Energy.DarkCount);
         }
 
         [Test]
-        public void Light_placement_that_clears_Dark_spares_card_below_threshold()
+        public void Light_placement_that_clears_Dark_leaves_the_space_neutral()
         {
             // Pre-seed DarkCount=1 under a Light=2 card. A Light placement
-            // resolves against the Dark counter (clearing it), dropping
-            // DarkCount to 0 — no breach, card survives.
-            var s = TwoPlayerSetupInEP(out var pos);
+            // resolves against the Dark counter, clearing it. This only
+            // ever exercised TokenStack tone resolution, never destruction,
+            // so it stays on the passive MoveEnergy path in EnergyPlacement.
+            var s = TwoPlayerSetupInExecution(out var pos);
+            s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
             PlaceCard(s, 100, 0, pos, light: 2);
             var space = s.GetSpaceAt(pos);
             space.Energy.SetCount(Tone.Dark, 1);

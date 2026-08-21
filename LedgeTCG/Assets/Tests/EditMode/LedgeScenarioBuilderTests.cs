@@ -276,5 +276,111 @@ namespace Magi.LedgeTCG.Tests.EditMode
             CollectionAssert.AreEqual(a.Players[1].Deck, b.Players[1].Deck);
             Assert.AreEqual(a.Rng.Seed, b.Rng.Seed);
         }
+
+        // ---- CP004 decision #5: the encounter owns the scale ----
+
+        [Test]
+        public void Apply_defaults_encounter_scale_to_zero()
+        {
+            var scenario = BuildMinimalScenario();
+            var state = new LedgeGameState();
+
+            LedgeScenarioBuilder.Apply(scenario, state);
+
+            Assert.AreEqual(0, state.EncounterScale);
+        }
+
+        [Test]
+        public void Apply_propagates_scenario_encounter_scale_to_state()
+        {
+            var scenario = BuildMinimalScenario(s => s.encounterScale = 3);
+            var state = new LedgeGameState();
+
+            LedgeScenarioBuilder.Apply(scenario, state);
+
+            Assert.AreEqual(3, state.EncounterScale);
+        }
+
+        [Test]
+        public void Scenario_encounter_scale_controls_Fight_threshold_magnitude()
+        {
+            // End-to-end: a Scale-3 encounter makes one dark counter worth
+            // 1000, so a K-range printed threshold falls to a single Fight.
+            // Scale is authored on the encounter, never derived from cards.
+            var target = MakeCard("Embersprite");
+            target.light = 1000;
+
+            var scenario = BuildMinimalScenario(s =>
+            {
+                s.encounterScale = 3;
+                s.prePlaced = new List<LedgeScenario.PrePlacedCard>
+                {
+                    new()
+                    {
+                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 0,
+                        orientation = LedgeOrientation.FaceUpUpright,
+                    },
+                    new()
+                    {
+                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 4,
+                        orientation = LedgeOrientation.FaceUpUpright,
+                    },
+                };
+            });
+            var state = new LedgeGameState();
+            var result = LedgeScenarioBuilder.Apply(scenario, state);
+            state.SetTurnStep(LedgeTurnStep.Execution);
+
+            var attackerId = result.Ids.First(
+                id => result.Catalog[id].displayName == "Attacker");
+            var targetId = result.Ids.First(
+                id => result.Catalog[id].displayName == "Embersprite");
+
+            LedgeRules.Apply(
+                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 4)));
+
+            Assert.IsFalse(
+                state.CardStates.ContainsKey(targetId),
+                "1 counter x 10^3 must satisfy a 1000 Light threshold");
+        }
+
+        [Test]
+        public void Same_scenario_at_scale_zero_leaves_a_K_range_target_alive()
+        {
+            // The control for the test above: identical board, scale 0.
+            var target = MakeCard("Embersprite");
+            target.light = 1000;
+
+            var scenario = BuildMinimalScenario(s =>
+            {
+                s.encounterScale = 0;
+                s.prePlaced = new List<LedgeScenario.PrePlacedCard>
+                {
+                    new()
+                    {
+                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 0,
+                        orientation = LedgeOrientation.FaceUpUpright,
+                    },
+                    new()
+                    {
+                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 4,
+                        orientation = LedgeOrientation.FaceUpUpright,
+                    },
+                };
+            });
+            var state = new LedgeGameState();
+            var result = LedgeScenarioBuilder.Apply(scenario, state);
+            state.SetTurnStep(LedgeTurnStep.Execution);
+
+            var attackerId = result.Ids.First(
+                id => result.Catalog[id].displayName == "Attacker");
+            var targetId = result.Ids.First(
+                id => result.Catalog[id].displayName == "Embersprite");
+
+            LedgeRules.Apply(
+                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 4)));
+
+            Assert.IsTrue(state.CardStates.ContainsKey(targetId));
+        }
     }
 }

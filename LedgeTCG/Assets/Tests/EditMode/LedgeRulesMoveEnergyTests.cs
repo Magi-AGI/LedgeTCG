@@ -154,7 +154,13 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Energy_budget_is_cleared_on_transition_back_to_CardPlacement()
         {
             var s = StateWithAliceCardOnBoard();
-            // Pass out of EP — next player's CardPlacement should have zero budget.
+            // Pass out of EP → Execution, then out of Execution → the next
+            // player's CardPlacement. Budget is zero from Execution onward.
+            LedgeRules.Apply(s, new LedgePassAction(0));
+            Assert.AreEqual(LedgeTurnStep.Execution, s.TurnStep);
+            Assert.AreEqual(0, s.LightEnergyRemaining);
+            Assert.AreEqual(0, s.DarkEnergyRemaining);
+
             LedgeRules.Apply(s, new LedgePassAction(0));
             Assert.AreEqual(LedgeTurnStep.CardPlacement, s.TurnStep);
             Assert.AreEqual(0, s.LightEnergyRemaining);
@@ -171,7 +177,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 0, Tone.Light, new LedgePosition(0, 4)));
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(
                 0, Tone.Dark, new LedgePosition(0, 4)));
-            LedgeRules.Apply(s, new LedgePassAction(0));
+            LedgeRules.Apply(s, new LedgePassAction(0)); // EP → Execution
+            LedgeRules.Apply(s, new LedgePassAction(0)); // Execution → Bob's CP
 
             // Bob plays a card into his zone, passes to EP.
             s.ActivePlayer.Hand.Add(new LedgeCardId(201));
