@@ -11,6 +11,19 @@ namespace Magi.LedgeTCG
         [TextArea] public string flavorText;
         public Tone primaryTone;
         public Tone secondaryTone;
+        /// Wheel colour identity, from the shared twelve-colour definition in
+        /// Magi.LedgeBoardGame.Models. Distinct from primaryTone/secondaryTone,
+        /// which are Light/Dark valence, not colour — the engine had no colour
+        /// model at all before this.
+        ///
+        /// A list rather than primary/secondary fields: most cards are mono- or
+        /// dual-coloured, but the shape costs nothing and matches
+        /// LedgeColorWheel.Strongest / HasRelationship, which take colour sets.
+        ///
+        /// Left EMPTY by this slice. Population from the wiki's per-card
+        /// `card_color` subcards is a separate importer pass, as light/dark
+        /// were before M4.4c.
+        public List<LedgeColor> colors = new();
         public int scale;
         /// Destruction threshold: when a card's hex-space accumulates
         /// DarkCount >= light, this card is destroyed to its owner's
