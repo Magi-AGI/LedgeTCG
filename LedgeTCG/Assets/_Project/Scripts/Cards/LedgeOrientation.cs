@@ -81,5 +81,42 @@ namespace Magi.LedgeTCG
                         $"{o} is already unconscious and cannot be Downed further");
             }
         }
+
+        /// True while there is a rung above this one. False at standing (the
+        /// top) and false for every face-down state — see Up.
+        public static bool CanUp(this LedgeOrientation o) =>
+            o.IsFaceUp() && o != LedgeOrientation.FaceUpUpright;
+
+        /// Steps one rung UP the ladder, the inverse of Down. Free movement
+        /// during Execution spends this to undo a Down paid for Fight
+        /// (CP007), which is what stops repeated attacks from ratcheting a
+        /// card toward confused.
+        ///
+        /// Up deliberately stops at the face-up/face-down boundary: turning
+        /// a card face-up is Reveal, a Mental MAJOR state change, and CP003
+        /// decision #1 reserves majors for declared intent. A free move must
+        /// not perform one. Waking an unconscious card therefore needs a
+        /// Reveal action that does not exist yet.
+        ///
+        /// Both sideways states are one rung, so Up from confused returns
+        /// the canonical kneel (FaceUpSideRight) — mirrored kneeling
+        /// normalises rather than round-tripping exactly.
+        public static LedgeOrientation Up(this LedgeOrientation o)
+        {
+            switch (o)
+            {
+                case LedgeOrientation.FaceUpSideRight:
+                case LedgeOrientation.FaceUpSideLeft:
+                    return LedgeOrientation.FaceUpUpright;
+                case LedgeOrientation.FaceUpUpsideDown:
+                    return LedgeOrientation.FaceUpSideRight;
+                case LedgeOrientation.FaceUpUpright:
+                    throw new System.InvalidOperationException(
+                        $"{o} is already standing and cannot be Upped further");
+                default:
+                    throw new System.InvalidOperationException(
+                        $"{o} is unconscious; waking it is a Reveal, not a free move");
+            }
+        }
     }
 }

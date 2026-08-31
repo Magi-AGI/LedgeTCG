@@ -169,6 +169,110 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.IsFalse(o.CanDown(), "the ladder ends here");
         }
 
+        // ---- CP007: Up, the inverse rung ----
+        //
+        // Lake's CP007 rule makes Down renewable: a card that pays Down to
+        // Fight can spend a free Execution movement to come back up, rather
+        // than ratcheting toward confused over successive turns.
+        //
+        // Up deliberately stops at the face-up/face-down boundary. Turning a
+        // card face-up is Reveal — a Mental MAJOR state change, which CP003
+        // decision #1 says requires declared intent. A free movement action
+        // must not perform one. See the checkpoint for the full rationale.
+
+        [Test]
+        public void Kneeling_ups_to_standing()
+        {
+            Assert.AreEqual(
+                LedgeOrientation.FaceUpUpright,
+                LedgeOrientation.FaceUpSideRight.Up());
+        }
+
+        [Test]
+        public void Mirrored_kneeling_also_ups_to_standing()
+        {
+            Assert.AreEqual(
+                LedgeOrientation.FaceUpUpright,
+                LedgeOrientation.FaceUpSideLeft.Up());
+        }
+
+        [Test]
+        public void Confused_ups_to_kneeling()
+        {
+            // Lands on the canonical kneel — the same rung Down produces from
+            // standing — so the ladder has one shape, not two.
+            Assert.AreEqual(
+                LedgeOrientation.FaceUpSideRight,
+                LedgeOrientation.FaceUpUpsideDown.Up());
+        }
+
+        [Test]
+        public void Standing_is_the_top_of_the_ladder()
+        {
+            Assert.IsFalse(LedgeOrientation.FaceUpUpright.CanUp());
+            Assert.Throws<InvalidOperationException>(
+                () => LedgeOrientation.FaceUpUpright.Up());
+        }
+
+        [Test]
+        public void Unconscious_cannot_Up_because_that_would_be_a_Reveal()
+        {
+            foreach (LedgeOrientation o in Enum.GetValues(typeof(LedgeOrientation)))
+            {
+                if (!o.IsFaceDown()) continue;
+                Assert.IsFalse(o.CanUp(), $"{o} would need Reveal, not a free move");
+                Assert.Throws<InvalidOperationException>(() => o.Up());
+            }
+        }
+
+        [Test]
+        public void Up_never_produces_a_face_down_state()
+        {
+            foreach (LedgeOrientation o in Enum.GetValues(typeof(LedgeOrientation)))
+            {
+                if (!o.CanUp()) continue;
+                Assert.IsFalse(o.Up().IsFaceDown(), $"{o}.Up() flipped the card");
+            }
+        }
+
+        [Test]
+        public void Down_then_Up_round_trips_on_the_canonical_rungs()
+        {
+            foreach (var o in new[]
+                     {
+                         LedgeOrientation.FaceUpUpright,
+                         LedgeOrientation.FaceUpSideRight,
+                     })
+            {
+                Assert.AreEqual(o, o.Down().Up(), $"{o} did not round-trip");
+            }
+        }
+
+        [Test]
+        public void Down_then_Up_normalises_mirrored_kneeling_to_the_canonical_rung()
+        {
+            // Not a defect: both sideways states are one rung, and Up returns
+            // the canonical one. Pinned so the asymmetry is deliberate and
+            // visible rather than discovered later.
+            Assert.AreEqual(
+                LedgeOrientation.FaceUpSideRight,
+                LedgeOrientation.FaceUpSideLeft.Down().Up());
+        }
+
+        [Test]
+        public void Up_on_a_card_state_changes_orientation_but_never_position()
+        {
+            var pos = new LedgePosition(0, 4);
+            var cs = new LedgeCardState(
+                new LedgeCardId(1), 0, LedgeOrientation.FaceUpSideRight, pos, stackIndex: 0);
+
+            cs.Up();
+
+            Assert.AreEqual(LedgeOrientation.FaceUpUpright, cs.Orientation);
+            Assert.AreEqual(pos, cs.Position, "Up must not move the card");
+            Assert.AreEqual(0, cs.StackIndex);
+        }
+
         [Test]
         public void Down_on_a_card_state_changes_orientation_but_never_position()
         {

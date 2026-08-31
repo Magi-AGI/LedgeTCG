@@ -168,6 +168,12 @@ namespace Magi.LedgeTCG
             if (players.Count == 0) throw new InvalidOperationException("No players");
             ActivePlayerIndex = (ActivePlayerIndex + 1) % players.Count;
             if (ActivePlayerIndex == 0) TurnNumber++;
+
+            // CP007r: every card regains its single free movement. Refreshing
+            // all cards rather than only the new active player's is both
+            // simpler and equivalent — a card can only move on its owner's
+            // turn, so each card still gets exactly one movement per own turn.
+            foreach (var cs in cardStates.Values) cs.ResetFreeMove();
         }
 
         public void SetActivePlayer(int index)

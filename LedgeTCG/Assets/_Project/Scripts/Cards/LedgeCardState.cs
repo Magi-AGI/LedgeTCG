@@ -25,6 +25,15 @@ namespace Magi.LedgeTCG
         public long Light { get; }
         public long Dark { get; }
 
+        /// True once this card has spent its single free movement for the
+        /// current turn (CP007r). Reset for every card by
+        /// LedgeGameState.AdvanceTurn.
+        ///
+        /// Only voluntary MoveCard actions set this. Fight pays its own Down
+        /// as a COST and deliberately leaves the allowance alone — otherwise
+        /// a card could never recover after attacking.
+        public bool HasUsedFreeMove { get; private set; }
+
         public LedgeCardState(
             LedgeCardId id,
             int ownerIndex,
@@ -58,8 +67,22 @@ namespace Magi.LedgeTCG
         /// Throws when the card is already unconscious.
         public void Down() => Orientation = Orientation.Down();
 
+        /// Steps this card one rung up the ladder (confused → kneeling →
+        /// standing). Orientation-only, like Down. Throws at standing, and
+        /// throws for face-down cards because waking them is a Reveal.
+        public void Up() => Orientation = Orientation.Up();
+
         public void RotateClockwise() => Orientation = Orientation.RotateClockwise();
         public void RotateCounterClockwise() => Orientation = Orientation.RotateCounterClockwise();
+
+        /// Marks the single free movement as spent for this turn. Called by
+        /// the rules engine only after a movement has actually been applied,
+        /// so a rejected move never costs the allowance.
+        internal void SpendFreeMove() => HasUsedFreeMove = true;
+
+        /// Refreshes the allowance. Driven by LedgeGameState.AdvanceTurn
+        /// rather than a player-visible step — there is no Ready step.
+        internal void ResetFreeMove() => HasUsedFreeMove = false;
 
         internal void MoveTo(LedgePosition position, int stackIndex)
         {

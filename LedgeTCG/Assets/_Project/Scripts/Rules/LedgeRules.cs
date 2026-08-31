@@ -57,6 +57,9 @@ namespace Magi.LedgeTCG
                 case LedgeFightAction fight:
                     ApplyFight(state, fight);
                     break;
+                case LedgeMoveCardAction move:
+                    ApplyMoveCard(state, move);
+                    break;
                 default:
                     throw new NotSupportedException(
                         $"Action kind {action.GetType().Name} is not handled yet");
@@ -243,6 +246,82 @@ namespace Magi.LedgeTCG
             attacker.Down();
             space.Energy.ResolveEntry(Tone.Dark, 1);
             ResolveThresholdDestruction(state, space);
+        }
+
+        /// Free movement during Execution (CP007 Lake decision, bounded by
+        /// CP007r). Movement costs no energy and no Down, but each card gets
+        /// exactly ONE free movement per turn.
+        ///
+        /// That single allowance is what makes Fight's Down price renewable
+        /// without making it unlimited: a card that knelt to Fight can spend
+        /// its move to stand back up and Fight again, but cannot stand up a
+        /// second time in the same turn — so Fight → Up → Fight → Up
+        /// terminates rather than looping. Across turns the allowance
+        /// refreshes (LedgeGameState.AdvanceTurn), giving the oscillation
+        /// between standing and kneeling that was the original intent.
+        ///
+        /// Fight does NOT consume this allowance; its Down is a Fight cost.
+        /// A voluntary MoveCard(Down) does consume it, so choosing to kneel
+        /// forfeits the recovery for that turn.
+        ///
+        /// Only the orientation directions (Up, Down) are implemented here.
+        /// The planar and stack directions throw NotSupportedException so an
+        /// unimplemented move cannot be mistaken for a legal one.
+        ///
+        /// Every check runs before any mutation, and the allowance is spent
+        /// only after the move actually applies — so a rejected move leaves
+        /// the card exactly as it was and still holding its movement.
+        private static void ApplyMoveCard(LedgeGameState state, LedgeMoveCardAction action)
+        {
+            if (state.TurnStep != LedgeTurnStep.Execution)
+                throw new InvalidOperationException(
+                    $"Movement is only legal during Execution (current step: {state.TurnStep})");
+
+            if (!state.TryGetCardState(action.CardId, out var card))
+                throw new InvalidOperationException(
+                    $"Card {action.CardId} is not on the grid");
+
+            if (card.OwnerIndex != action.PlayerIndex)
+                throw new InvalidOperationException(
+                    $"Card {action.CardId} is owned by player {card.OwnerIndex}, "
+                    + $"not the acting player {action.PlayerIndex}");
+
+            // The allowance is checked per-direction rather than up front, so
+            // an unimplemented direction still reports NotSupportedException
+            // even for a card that has already moved. Otherwise "Left is not
+            // built yet" would masquerade as "you already moved", which is a
+            // misleading error and would hide the missing feature.
+            switch (action.Direction)
+            {
+                case LedgeMoveDirection.Up:
+                    if (!card.Orientation.CanUp())
+                        throw new InvalidOperationException(
+                            $"Card {action.CardId} is {card.Orientation} and cannot move Up");
+                    RequireFreeMove(card, action.CardId);
+                    card.Up();
+                    card.SpendFreeMove();
+                    return;
+
+                case LedgeMoveDirection.Down:
+                    if (!card.Orientation.CanDown())
+                        throw new InvalidOperationException(
+                            $"Card {action.CardId} is {card.Orientation} and cannot move Down");
+                    RequireFreeMove(card, action.CardId);
+                    card.Down();
+                    card.SpendFreeMove();
+                    return;
+
+                default:
+                    throw new NotSupportedException(
+                        $"Movement direction {action.Direction} is not implemented yet");
+            }
+        }
+
+        private static void RequireFreeMove(LedgeCardState card, LedgeCardId id)
+        {
+            if (card.HasUsedFreeMove)
+                throw new InvalidOperationException(
+                    $"Card {id} has already used its free movement this turn");
         }
 
         /// Alliance test (CP004 decision #1). Cards sharing a non-neutral
