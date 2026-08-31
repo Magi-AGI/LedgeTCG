@@ -6,6 +6,7 @@ using System.Text;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
+using Magi.LedgeBoardGame.Models;
 
 namespace Magi.LedgeTCG.Editor.WikiImport
 {
@@ -62,6 +63,103 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             if (!parsed.HasValue || parsed.Value < 0) return false;
             value = (long)Math.Round(parsed.Value);
             return true;
+        }
+
+        /// The twelve shared wheel colours, by exact wiki name. An explicit
+        /// map rather than Enum.TryParse: TryParse would happily turn the
+        /// string "0" into Ela, and card text is arbitrary wiki input.
+        ///
+        /// Deliberately does NOT contain "ohm" or "wry". Those appear in the
+        /// visual card template and in LedgeCardHtmlBaker's display ordering,
+        /// but they are not members of the shared twelve-colour wheel, so they
+        /// are dropped here rather than added to the shared model.
+        private static readonly IReadOnlyDictionary<string, LedgeColor> WheelColorsByName =
+            new Dictionary<string, LedgeColor>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Ela",  LedgeColor.Ela },
+                { "Biz",  LedgeColor.Biz },
+                { "Yun",  LedgeColor.Yun },
+                { "Jutu", LedgeColor.Jutu },
+                { "Glei", LedgeColor.Glei },
+                { "Sace", LedgeColor.Sace },
+                { "Rha",  LedgeColor.Rha },
+                { "Dau",  LedgeColor.Dau },
+                { "Wim",  LedgeColor.Wim },
+                { "Pfi",  LedgeColor.Pfi },
+                { "Quae", LedgeColor.Quae },
+                { "Vei",  LedgeColor.Vei },
+            };
+
+        /// Parses the card's wheel colour identity out of rendered card HTML
+        /// (.lg-card-colorinfo, sourced from the wiki's per-card +card_color).
+        ///
+        /// Handles both shapes the wiki emits: .pointer-item elements (each one
+        /// candidate, possibly a full "Games+...+Color+Dau" path whose leaf is
+        /// taken) and plain delimited text such as "Ela, Biz".
+        ///
+        /// Returns colours in shared-enum ring order, deduplicated.
+        ///
+        /// The true/false distinction carries meaning for the importer:
+        ///   true  — .lg-card-colorinfo was present and was read. An empty list
+        ///           means the card genuinely declares no wheel colour, so the
+        ///           importer should CLEAR any stale value.
+        ///   false — no .lg-card-colorinfo at all (or empty input). The
+        ///           importer should leave existing colours untouched.
+        public static bool TryParsePrintedColors(
+            string renderedHtml, out IReadOnlyList<LedgeColor> colors)
+        {
+            colors = Array.Empty<LedgeColor>();
+            if (string.IsNullOrEmpty(renderedHtml)) return false;
+
+            var parser = new HtmlParser();
+            var doc = parser.ParseDocument(
+                "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
+
+            // Queried document-wide rather than under .lg-card so a bare
+            // colourinfo fragment still parses.
+            var info = doc.QuerySelector(".lg-card-colorinfo");
+            if (info == null) return false;
+
+            var found = new SortedSet<LedgeColor>();
+            foreach (var candidate in ExtractColorCandidates(info))
+            {
+                if (TryMapWheelColor(candidate, out var colour))
+                    found.Add(colour);
+            }
+
+            // SortedSet over the enum sorts by underlying value, which IS the
+            // ring index — so this is ring order, and dedup, in one step.
+            colors = found.ToArray();
+            return true;
+        }
+
+        private static IEnumerable<string> ExtractColorCandidates(IElement info)
+        {
+            var items = info.QuerySelectorAll(".pointer-item");
+            if (items.Length > 0)
+                return items.Select(i => i.TextContent);
+
+            var txt = info.TextContent;
+            if (string.IsNullOrWhiteSpace(txt)) return Array.Empty<string>();
+            return txt.Split(
+                new[] { ' ', ',', ';', '\n', '\t', '\r' },
+                StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        /// Maps one raw candidate to a wheel colour. Accepts either a bare name
+        /// ("Dau") or a full wiki card path whose leaf is the name
+        /// ("Games+The Ledge+Ledge Card Game+Color+Dau").
+        private static bool TryMapWheelColor(string raw, out LedgeColor colour)
+        {
+            colour = default;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+
+            var token = raw.Trim();
+            var plus = token.LastIndexOf('+');
+            if (plus >= 0) token = token.Substring(plus + 1).Trim();
+            if (token.Length == 0) return false;
+
+            return WheelColorsByName.TryGetValue(token, out colour);
         }
 
         public static string BakeCardHtml(string renderedHtml)

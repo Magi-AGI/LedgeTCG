@@ -1,4 +1,6 @@
 using System.IO;
+using System.Linq;
+using Magi.LedgeBoardGame.Models;
 using Magi.LedgeTCG.Editor.WikiImport;
 using NUnit.Framework;
 using UnityEngine;
@@ -124,6 +126,194 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.IsFalse(ok);
             Assert.AreEqual(0L, light);
             Assert.AreEqual(0L, dark);
+        }
+
+        // ---- CP018: wheel colour ingestion from .lg-card-colorinfo ----
+        //
+        // The wiki authors colour per card as a +card_color subcard, which the
+        // rendered HTML surfaces as .lg-card-colorinfo — either as
+        // .pointer-item elements or as plain comma-separated text. These parse
+        // into the shared twelve-colour Magi.LedgeBoardGame.Models.LedgeColor.
+        //
+        // Note the deliberate asymmetry with the baker's own colour handling:
+        // the visual path (LedgeCardHtmlBaker.SortColorNames) knows "ohm" and
+        // "wry" and orders for display starting at rha. The shared wheel enum
+        // has neither, and orders by ring index. These tests pin the shared
+        // model, not the visual one.
+
+        private static string ColorInfo(string inner) =>
+            "<div class=\"lg-card\"><span class=\"lg-card-colorinfo\">" + inner + "</span></div>";
+
+        [Test]
+        public void Colors_parse_from_fixture_pointer_item()
+        {
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(LoadFixture(), out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(new[] { LedgeColor.Dau }, colors.ToArray());
+        }
+
+        [Test]
+        public void Colors_parse_from_plain_comma_separated_text()
+        {
+            // The live shape for a dual-colour card, e.g. Water = "Ela, Biz".
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo("Ela, Biz"), out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(
+                new[] { LedgeColor.Ela, LedgeColor.Biz }, colors.ToArray());
+        }
+
+        [Test]
+        public void Colors_are_returned_in_ring_order_not_source_order()
+        {
+            // Rha is ring index 6, Ela is 0 — output must not echo input order.
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo("Rha, Ela"), out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(
+                new[] { LedgeColor.Ela, LedgeColor.Rha }, colors.ToArray());
+        }
+
+        [Test]
+        public void Colors_tolerate_casing_whitespace_and_deduplicate()
+        {
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo("  dau ,\n RHA \t, Dau ;rha "), out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(
+                new[] { LedgeColor.Rha, LedgeColor.Dau }, colors.ToArray());
+        }
+
+        [Test]
+        public void Colors_parse_leaf_name_from_full_card_path_pointer_items()
+        {
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo(
+                    "<div class=\"pointer-list\">"
+                    + "<div class=\"pointer-item\">Games+The Ledge+Ledge Card Game+Color+Dau</div>"
+                    + "<div class=\"pointer-item\">Games+The Ledge+Ledge Card Game+Color+Biz</div>"
+                    + "</div>"),
+                out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.AreEqual(
+                new[] { LedgeColor.Biz, LedgeColor.Dau }, colors.ToArray());
+        }
+
+        [Test]
+        public void Non_wheel_and_unknown_names_are_ignored_without_throwing()
+        {
+            // Ohm and Wry exist in the visual template but are NOT part of the
+            // shared twelve-colour wheel. They must be dropped, not crash.
+            Assert.DoesNotThrow(() =>
+            {
+                var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                    ColorInfo("Ohm, Dau, Wry, Banana"), out var colors);
+                Assert.IsTrue(ok);
+                CollectionAssert.AreEqual(new[] { LedgeColor.Dau }, colors.ToArray());
+            });
+        }
+
+        [Test]
+        public void Numeric_tokens_do_not_parse_as_enum_ordinals()
+        {
+            // Guard against Enum.TryParse accepting "0" as Ela.
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo("0, 6, 11"), out var colors);
+
+            Assert.IsTrue(ok, "colorinfo was present");
+            CollectionAssert.IsEmpty(colors.ToArray());
+        }
+
+        [Test]
+        public void Colorinfo_present_but_no_wheel_colours_returns_true_and_empty()
+        {
+            // True-with-empty is the signal to CLEAR stale colours, as distinct
+            // from false, which means "leave whatever is already there".
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                ColorInfo("Ohm"), out var colors);
+
+            Assert.IsTrue(ok);
+            CollectionAssert.IsEmpty(colors.ToArray());
+        }
+
+        [Test]
+        public void Missing_colorinfo_returns_false_and_empty()
+        {
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(
+                "<div class=\"lg-card\"><div class=\"lg-card-name\">X</div></div>",
+                out var colors);
+
+            Assert.IsFalse(ok);
+            CollectionAssert.IsEmpty(colors.ToArray());
+        }
+
+        [Test]
+        public void Empty_html_returns_false_and_empty()
+        {
+            var ok = WikiCardHtmlBaker.TryParsePrintedColors(null, out var colors);
+
+            Assert.IsFalse(ok);
+            CollectionAssert.IsEmpty(colors.ToArray());
+        }
+
+        // ---- CP018: rendered-fetch gate backfills colourless assets ----
+
+        [Test]
+        public void NeedsRenderedFetch_is_true_when_colors_are_empty()
+        {
+            var card = ScriptableObject.CreateInstance<LedgeCard>();
+            try
+            {
+                card.wikiHash = "h1";
+                card.bakedHtml = "<div/>";
+                card.light = 2000;
+                card.dark = 2000;
+                card.colors.Clear();
+
+                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1"),
+                    "an asset imported before CP018 must refetch once to backfill colours");
+            }
+            finally { Object.DestroyImmediate(card); }
+        }
+
+        [Test]
+        public void NeedsRenderedFetch_is_true_when_colors_are_null()
+        {
+            var card = ScriptableObject.CreateInstance<LedgeCard>();
+            try
+            {
+                card.wikiHash = "h1";
+                card.bakedHtml = "<div/>";
+                card.light = 2000;
+                card.dark = 2000;
+                card.colors = null;
+
+                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1"));
+            }
+            finally { Object.DestroyImmediate(card); }
+        }
+
+        [Test]
+        public void NeedsRenderedFetch_is_false_when_fully_populated()
+        {
+            var card = ScriptableObject.CreateInstance<LedgeCard>();
+            try
+            {
+                card.wikiHash = "h1";
+                card.bakedHtml = "<div/>";
+                card.light = 2000;
+                card.dark = 3000;
+                card.colors.Clear();
+                card.colors.Add(LedgeColor.Dau);
+
+                Assert.IsFalse(WikiImporter.NeedsRenderedFetch(card, "h1"));
+            }
+            finally { Object.DestroyImmediate(card); }
         }
     }
 }

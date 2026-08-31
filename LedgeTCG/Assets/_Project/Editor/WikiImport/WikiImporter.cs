@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Magi.LedgeBoardGame.Models;
 using UnityEditor;
 using UnityEngine;
 
@@ -66,6 +67,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                     string bakedHtml = null;
                     long? parsedLight = null;
                     long? parsedDark = null;
+                    IReadOnlyList<LedgeColor> parsedColors = null;
                     if (NeedsRenderedFetch(existing, detail.UpdatedAt))
                     {
                         try
@@ -79,6 +81,13 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                                 parsedLight = lv;
                                 parsedDark = dv;
                             }
+                            // Only assigned when .lg-card-colorinfo was present;
+                            // staying null means "leave existing colours alone".
+                            if (WikiCardHtmlBaker.TryParsePrintedColors(
+                                    rendered.Content, out var cv))
+                            {
+                                parsedColors = cv;
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -90,7 +99,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                     }
 
                     var outcome = UpsertCard(
-                        detail, bakedHtml, parsedLight, parsedDark, writtenCardPaths);
+                        detail, bakedHtml, parsedLight, parsedDark, parsedColors, writtenCardPaths);
                     CountOutcome(outcome, ref created, ref updated, ref skipped);
                     done++;
                 }
@@ -133,20 +142,26 @@ namespace Magi.LedgeTCG.Editor.WikiImport
 
         /// Decides whether we need to fetch the rendered HTML for a card
         /// this import cycle. True for: (a) a brand-new card, (b) a
-        /// wiki-hash change, (c) a missing bakedHtml cache, or (d) an
+        /// wiki-hash change, (c) a missing bakedHtml cache, (d) an
         /// existing asset with light=0 AND dark=0 — the legacy-backfill
         /// case for cards imported before M4.4c, whose thresholds were
-        /// never written. A card whose printed thresholds really are 0/0
-        /// will be re-fetched on every import, which is an acceptable
-        /// cost because (i) wiki-import is a manual editor operation,
-        /// (ii) genuinely-zero cards are expected to be rare, and
-        /// (iii) re-parsing is idempotent.
+        /// never written, or (e) an existing asset with no wheel colours —
+        /// the equivalent backfill for cards imported before CP018.
+        ///
+        /// Cases (d) and (e) share a tradeoff: a card whose printed
+        /// thresholds really are 0/0, or which genuinely declares no wheel
+        /// colour, will be re-fetched on every import. That is acceptable
+        /// because (i) wiki-import is a manual editor operation, (ii) such
+        /// cards are expected to be rare, and (iii) re-parsing is
+        /// idempotent. A sentinel distinguishing "known empty" from "never
+        /// imported" would remove it, and is deferred.
         internal static bool NeedsRenderedFetch(LedgeCard existing, string wikiHash)
         {
             if (existing == null) return true;
             if (existing.wikiHash != wikiHash) return true;
             if (string.IsNullOrEmpty(existing.bakedHtml)) return true;
             if (existing.light == 0 && existing.dark == 0) return true;
+            if (existing.colors == null || existing.colors.Count == 0) return true;
             return false;
         }
 
@@ -155,6 +170,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         private static UpsertOutcome UpsertCard(
             CardDetail detail, string bakedHtml,
             long? parsedLight, long? parsedDark,
+            IReadOnlyList<LedgeColor> parsedColors,
             HashSet<string> writtenPaths)
         {
             var assetPath = $"{CardResourcesRelPath}/{Sanitize(detail.Name)}.asset";
@@ -167,7 +183,12 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                 bool thresholdsChanged =
                     (parsedLight.HasValue && parsedLight.Value != existing.light) ||
                     (parsedDark.HasValue  && parsedDark.Value  != existing.dark);
-                if (hashUnchanged && !bakeUpdated && !thresholdsChanged)
+                // Colours must be able to dirty the asset on their own: a
+                // CP018 backfill runs against cards whose hash, bake and
+                // thresholds are all already current.
+                bool colorsChanged =
+                    parsedColors != null && !SameColors(existing.colors, parsedColors);
+                if (hashUnchanged && !bakeUpdated && !thresholdsChanged && !colorsChanged)
                     return UpsertOutcome.Unchanged;
                 if (!hashUnchanged)
                 {
@@ -178,6 +199,7 @@ namespace Magi.LedgeTCG.Editor.WikiImport
                 if (bakedHtml != null) existing.bakedHtml = bakedHtml;
                 if (parsedLight.HasValue) existing.light = parsedLight.Value;
                 if (parsedDark.HasValue)  existing.dark  = parsedDark.Value;
+                if (parsedColors != null) ReplaceColors(existing, parsedColors);
                 EditorUtility.SetDirty(existing);
                 return UpsertOutcome.Updated;
             }
@@ -188,8 +210,31 @@ namespace Magi.LedgeTCG.Editor.WikiImport
             if (bakedHtml != null) created.bakedHtml = bakedHtml;
             if (parsedLight.HasValue) created.light = parsedLight.Value;
             if (parsedDark.HasValue)  created.dark  = parsedDark.Value;
+            if (parsedColors != null) ReplaceColors(created, parsedColors);
             AssetDatabase.CreateAsset(created, assetPath);
             return UpsertOutcome.Created;
+        }
+
+        /// Order-sensitive comparison — the parser emits ring order, so a
+        /// difference in order is a real difference, not noise.
+        private static bool SameColors(
+            List<LedgeColor> current, IReadOnlyList<LedgeColor> parsed)
+        {
+            if (current == null) return parsed.Count == 0;
+            if (current.Count != parsed.Count) return false;
+            for (int i = 0; i < current.Count; i++)
+                if (current[i] != parsed[i]) return false;
+            return true;
+        }
+
+        /// Replaces in place so the serialized list instance is reused;
+        /// assigning a new List would work too but this keeps the field
+        /// non-null for any caller that already holds a reference.
+        private static void ReplaceColors(LedgeCard card, IReadOnlyList<LedgeColor> parsed)
+        {
+            if (card.colors == null) card.colors = new List<LedgeColor>();
+            card.colors.Clear();
+            card.colors.AddRange(parsed);
         }
 
         private static UpsertOutcome UpsertKeyword(CardDetail detail, HashSet<string> writtenPaths)
