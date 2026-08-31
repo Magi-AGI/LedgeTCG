@@ -88,6 +88,77 @@ namespace Magi.LedgeTCG
             throw new InvalidOperationException($"No zone with id {pos.ZoneId}");
         }
 
+        /// One-step board adjacency, including the join between the two
+        /// players' front rows (CP021).
+        ///
+        /// This lives on LedgeGameState rather than LedgeHexGrid on purpose:
+        /// a grid only knows its own local hexes, and deliberately stays that
+        /// way. Zones are a state-level concept, so the cross-zone join
+        /// belongs here — it is the only layer that can see both boards.
+        ///
+        /// Two kinds of neighbour are returned:
+        ///   - local, lifted from the zone's own LedgeHexGrid.Neighbors;
+        ///   - cross-zone, connecting front row to front row, column to
+        ///     column (CP016: "the two players' front rows should connect
+        ///     across the zone boundary", column-to-column facing).
+        ///
+        /// Only the front row reaches across, which is what gives the front
+        /// line its meaning: back-row cards cannot touch the enemy at all.
+        /// The front row is the zone's last row (row == Grid.Height - 1), and
+        /// both zones use the same local indexing — the renderer mirrors the
+        /// opposing zone so the two front lines face each other.
+        ///
+        /// Order is deterministic (local neighbours in grid order, then
+        /// cross-zone in zone-index order) and the result is duplicate-free,
+        /// since local and cross-zone entries never share a ZoneId.
+        ///
+        /// Throws for an invalid source position, matching GetSpaceAt exactly:
+        /// InvalidOperationException for an unknown zone,
+        /// ArgumentOutOfRangeException for a space outside that zone.
+        public IReadOnlyList<LedgePosition> NeighborsOf(LedgePosition position)
+        {
+            // Validates the source and gives us Column/Row in one step.
+            var space = GetSpaceAt(position);
+            var zone = ZoneById(position.ZoneId);
+
+            var result = new List<LedgePosition>();
+
+            foreach (var localId in zone.Grid.Neighbors(position.SpaceId))
+                result.Add(new LedgePosition(position.ZoneId, localId));
+
+            if (space.Row == zone.Grid.Height - 1)
+            {
+                foreach (var other in zones)
+                {
+                    if (other.Index == zone.Index) continue;
+                    // A narrower opposing zone simply has no counterpart for
+                    // the outer columns; that is a missing neighbour, not an
+                    // error.
+                    if (space.Column >= other.Grid.Width) continue;
+                    int acrossId = other.Grid.SpaceId(space.Column, other.Grid.Height - 1);
+                    result.Add(new LedgePosition(other.Index, acrossId));
+                }
+            }
+
+            return result;
+        }
+
+        /// True when b is one step from a. Symmetric, and false for a position
+        /// against itself since a space is not its own neighbour.
+        public bool AreAdjacent(LedgePosition a, LedgePosition b)
+        {
+            foreach (var n in NeighborsOf(a))
+                if (n == b) return true;
+            return false;
+        }
+
+        private LedgeZone ZoneById(int zoneId)
+        {
+            foreach (var z in zones)
+                if (z.Index == zoneId) return z;
+            throw new InvalidOperationException($"No zone with id {zoneId}");
+        }
+
         public bool TryGetCardState(LedgeCardId id, out LedgeCardState state) =>
             cardStates.TryGetValue(id, out state);
 
