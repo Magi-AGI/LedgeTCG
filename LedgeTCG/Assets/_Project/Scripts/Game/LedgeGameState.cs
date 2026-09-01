@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Magi.LedgeBoardGame.Models;
 
 namespace Magi.LedgeTCG
 {
@@ -16,6 +17,7 @@ namespace Magi.LedgeTCG
         private readonly List<LedgeZone> zones = new();
         private readonly Dictionary<LedgeCardId, LedgeCardState> cardStates = new();
         private readonly Dictionary<LedgeCardId, LedgeCardStats> cardStats = new();
+        private readonly Dictionary<LedgeCardId, LedgeColor[]> cardColors = new();
 
         public IReadOnlyList<LedgePlayer> Players => players;
         public IReadOnlyList<LedgeZone> Zones => zones;
@@ -177,6 +179,38 @@ namespace Magi.LedgeTCG
 
         public bool TryGetCardStats(LedgeCardId id, out LedgeCardStats stats) =>
             cardStats.TryGetValue(id, out stats);
+
+        /// Runtime wheel-colour identity for a card, registered the same way
+        /// Light/Dark stats are (CP022).
+        ///
+        /// Colour lives here rather than on LedgeCardState because it is an
+        /// immutable fact about the card, not part of its mutable board state
+        /// — the same reasoning that keeps Light/Dark in cardStats. It also
+        /// lets tests register synthetic colours without touching the imported
+        /// card cache, which CP019H showed is sparsely authored.
+        ///
+        /// Copied on write so a caller's array cannot mutate registered state.
+        public void RegisterCardColors(LedgeCardId id, IReadOnlyList<LedgeColor> colors)
+        {
+            if (colors == null) throw new ArgumentNullException(nameof(colors));
+            var copy = new LedgeColor[colors.Count];
+            for (int i = 0; i < colors.Count; i++) copy[i] = colors[i];
+            cardColors[id] = copy;
+        }
+
+        /// False when the card has no registered colour identity. Callers
+        /// should treat that as "unknown", not as "no relationship" — the two
+        /// rank differently in target matching.
+        public bool TryGetCardColors(LedgeCardId id, out IReadOnlyList<LedgeColor> colors)
+        {
+            if (cardColors.TryGetValue(id, out var stored))
+            {
+                colors = stored;
+                return true;
+            }
+            colors = System.Array.Empty<LedgeColor>();
+            return false;
+        }
 
         /// Place a card on the grid. Pushes onto the target space's stack
         /// (top by default), rewrites the card's StackIndex to match, and

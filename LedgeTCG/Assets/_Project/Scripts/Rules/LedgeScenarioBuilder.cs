@@ -73,6 +73,7 @@ namespace Magi.LedgeTCG
                     {
                         catalog[id] = card;
                         state.RegisterCardStats(id, card.light, card.dark);
+                        state.RegisterCardColors(id, card.colors);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
                     }
@@ -92,6 +93,7 @@ namespace Magi.LedgeTCG
                     {
                         catalog[id] = card;
                         state.RegisterCardStats(id, card.light, card.dark);
+                        state.RegisterCardColors(id, card.colors);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
                     }
@@ -122,6 +124,7 @@ namespace Magi.LedgeTCG
                 {
                     catalog[id] = pp.card;
                     state.RegisterCardStats(id, pp.card.light, pp.card.dark);
+                    state.RegisterCardColors(id, pp.card.colors);
                     if (!perPlayerFirstId[pp.ownerIndex].ContainsKey(pp.card))
                         perPlayerFirstId[pp.ownerIndex][pp.card] = id;
                 }
@@ -156,6 +159,7 @@ namespace Magi.LedgeTCG
                 state.Players[i].CoreCardId = coreId;
                 catalog[coreId] = pc.coreCard;
                 state.RegisterCardStats(coreId, pc.coreCard.light, pc.coreCard.dark);
+                state.RegisterCardColors(coreId, pc.coreCard.colors);
                 allIds.Add(coreId);
             }
 
