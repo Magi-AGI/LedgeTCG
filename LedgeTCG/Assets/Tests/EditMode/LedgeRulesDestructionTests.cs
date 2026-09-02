@@ -62,7 +62,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 1);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
@@ -78,7 +78,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 3);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
@@ -95,7 +95,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 1);
             PlaceCard(s, 101, 1, pos, light: 5);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             // DarkCount=1 breaches Light=1 only; Light=5 survives. Energy
             // clears once even when only one card is destroyed.
@@ -113,7 +113,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 1);
             PlaceCard(s, 101, 1, pos, light: 1);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
@@ -171,7 +171,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 bobZonePos,
                 stackIndex: 0,
                 light: 1));
-            var attacker = SeatAttacker(s, 1, new LedgePosition(1, 0));
+            var attacker = SeatAttacker(s, 1, new LedgePosition(1, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(1, attacker, bobZonePos));
 
@@ -197,12 +197,12 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 new LedgePosition(0, 4), stackIndex: 0, light: 1));
             s.PlaceCard(new LedgeCardState(
                 new LedgeCardId(200), 1, LedgeOrientation.FaceUpUpright,
-                new LedgePosition(1, 4), stackIndex: 0, light: 1));
+                new LedgePosition(1, 7), stackIndex: 0, light: 1));
             s.SetTurnStep(LedgeTurnStep.Execution);
             s.GrantEnergyBudget(1, 1);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
-            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, new LedgePosition(1, 4)));
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, new LedgePosition(1, 7)));
 
             Assert.IsTrue(s.IsGameOver);
             Assert.AreEqual(0, s.WinnerIndex);
@@ -217,7 +217,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // than instantly-destroyed at DarkCount=0.
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 0);
-            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 0));
+            var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 

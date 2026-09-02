@@ -225,23 +225,29 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"Attacker {action.AttackerCardId} is {attacker.Orientation} and cannot pay the Down cost to Fight");
 
+            // Validates the position itself (unknown zone / out-of-range
+            // space) before anything else looks at it.
             var space = state.GetSpaceAt(action.TargetPosition);
-            if (!space.IsOccupied)
-                throw new InvalidOperationException(
-                    $"Fight requires an occupied target; ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is empty");
 
-            // CP004 decision #1: you may fight enemies and neutrals, never
-            // allies. Destruction resolves against the whole space, so a
-            // space holding ANY ally is off limits — otherwise the Fight
-            // would be friendly fire on everything stacked there.
-            for (int i = 0; i < space.Cards.Count; i++)
-            {
-                if (!state.TryGetCardState(space.Cards[i], out var occupant)) continue;
-                if (!IsAllyOf(state, occupant, action.PlayerIndex)) continue;
+            // CP023: target legality is decided SOLELY by matcher candidate
+            // membership. That single question carries range (CP021
+            // adjacency), the CP004 ally rule including mixed stacks, confused
+            // allegiance-blindness, neutral eligibility, self-exclusion and the
+            // occupied-space requirement — so those rules have exactly one
+            // definition instead of two that can drift apart.
+            //
+            // Ranking still orders candidates but never gates them: a
+            // Same-coloured enemy in range is a perfectly legal target.
+            //
+            // This runs BEFORE any mutation, so a rejected Fight leaves the
+            // attacker's orientation, the target's energy and every card
+            // untouched.
+            if (LedgeFightMatcher.TryExplainRejection(
+                    state, action.AttackerCardId, action.TargetPosition, out var rejection))
                 throw new InvalidOperationException(
-                    $"Fight cannot target allied card {occupant.Id} at "
-                    + $"({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId})");
-            }
+                    $"Fight cannot target ({action.TargetPosition.ZoneId},"
+                    + $"{action.TargetPosition.SpaceId}) from "
+                    + $"({attacker.Position.ZoneId},{attacker.Position.SpaceId}): {rejection}");
 
             attacker.Down();
             space.Energy.ResolveEntry(Tone.Dark, 1);
@@ -324,21 +330,11 @@ namespace Magi.LedgeTCG
                     $"Card {id} has already used its free movement this turn");
         }
 
-        /// Alliance test (CP004 decision #1). Cards sharing a non-neutral
-        /// controller are allies; a card is therefore its own ally, which
-        /// is what makes self-targeting illegal. Cards controlled by a
-        /// Neutral player are neither allies nor enemies — not even of
-        /// each other — so they are always fair game.
-        ///
-        /// Control is read from OwnerIndex because the model has no
-        /// separate controller field yet. Once social Convert lands and
-        /// control can diverge from ownership, this is the single place
-        /// that has to start asking "who controls it" instead.
-        private static bool IsAllyOf(LedgeGameState state, LedgeCardState card, int playerIndex)
-        {
-            if (card.OwnerIndex != playerIndex) return false;
-            return !state.Players[card.OwnerIndex].IsNeutral;
-        }
+        // CP023: the alliance test that used to live here moved to
+        // LedgeAllegiance, shared with LedgeFightMatcher so the rules layer
+        // and the target matcher cannot drift on who counts as a friend.
+        // Fight now reaches it through matcher candidate membership rather
+        // than asking directly.
 
         /// Physical-mode destruction. Called only from a declared-intent
         /// action (currently ApplyFight) — never from passive energy

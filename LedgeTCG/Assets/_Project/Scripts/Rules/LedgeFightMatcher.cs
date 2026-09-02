@@ -39,12 +39,33 @@ namespace Magi.LedgeTCG
         }
     }
 
-    /// Range-gated target selection for Fight (CP022).
+    /// Why a space is not a legal Fight target (CP023).
+    ///
+    /// Stable codes rather than free-form strings, and DIAGNOSTIC ONLY: these
+    /// explain why a target is absent from GetCandidates, they never decide
+    /// legality. Membership remains the sole authority, so this cannot become
+    /// a second implementation that drifts from the first.
+    public enum LedgeFightRejection
+    {
+        /// The target is a legal candidate — no rejection.
+        None = 0,
+        OutOfRange,
+        EmptySpace,
+        AlliedSpace,
+        OwnSpace
+    }
+
+    /// Range-gated target selection for Fight (CP022, wired in CP023).
     ///
     /// Pure query logic: it answers "what can this card reach, and what would
-    /// it hit by default?" and mutates nothing. LedgeRules.ApplyFight is
-    /// untouched by this slice and still takes an explicit target — wiring the
-    /// two together is a later step.
+    /// it hit by default?" and mutates nothing.
+    ///
+    /// Since CP023 this is also EXECUTION-AUTHORITATIVE: LedgeRules.ApplyFight
+    /// accepts an explicit target only if GetCandidates lists it, so range,
+    /// the ally rule, confusion and neutral eligibility have one definition
+    /// rather than two that can drift. ApplyFight keeps its own non-target
+    /// preconditions (Execution step, attacker exists, ownership, Down cost);
+    /// membership decides TARGET legality only.
     ///
     /// Two accepted design points shape it:
     ///
@@ -130,13 +151,13 @@ namespace Magi.LedgeTCG
                     if (!state.TryGetCardState(space.Cards[i], out var occupant)) continue;
                     if (occupant.Id == attackerId) continue;
 
-                    if (!confused && IsAllyOf(state, occupant, attacker.OwnerIndex))
+                    if (!confused && LedgeAllegiance.IsAllyOf(state, occupant, attacker.OwnerIndex))
                     {
                         blockedByAlly = true;
                         break;
                     }
 
-                    if (IsEnemyOf(state, occupant, attacker.OwnerIndex)) holdsEnemy = true;
+                    if (LedgeAllegiance.IsEnemyOf(state, occupant, attacker.OwnerIndex)) holdsEnemy = true;
 
                     state.TryGetCardColors(occupant.Id, out var occupantColors);
                     int rank = RankOf(attackerColors, occupantColors);
@@ -177,6 +198,65 @@ namespace Magi.LedgeTCG
             }
             target = candidates[0].Position;
             return true;
+        }
+
+        /// True when `target` is NOT a legal Fight target, with a reason code
+        /// suitable for an error message (CP023).
+        ///
+        /// Diagnostic only. Legality is decided by GetCandidates membership
+        /// and nothing else; this function's job is purely to explain an
+        /// absence after the fact, so the two can never disagree about what is
+        /// legal — only about how to describe why something is not.
+        ///
+        /// Position validity is NOT this function's job. A structurally
+        /// invalid target — unknown zone, or a space id outside the grid —
+        /// simply fails the adjacency test and reports OutOfRange rather than
+        /// throwing, because that check short-circuits before the target space
+        /// is ever looked up.
+        ///
+        /// That is safe for ApplyFight, which calls GetSpaceAt on the target
+        /// first and so throws on an invalid position before reaching here.
+        /// A direct caller wanting the throw should validate the same way.
+        public static bool TryExplainRejection(
+            LedgeGameState state, LedgeCardId attackerId, LedgePosition target,
+            out LedgeFightRejection reason)
+        {
+            var candidates = GetCandidates(state, attackerId);
+            for (int i = 0; i < candidates.Count; i++)
+                if (candidates[i].Position == target)
+                {
+                    reason = LedgeFightRejection.None;
+                    return false;
+                }
+
+            reason = DescribeAbsence(state, attackerId, target);
+            return true;
+        }
+
+        /// Works out which rule kept a space out of the candidate set. Order
+        /// matters only for message quality: the most specific and most
+        /// actionable explanation wins.
+        private static LedgeFightRejection DescribeAbsence(
+            LedgeGameState state, LedgeCardId attackerId, LedgePosition target)
+        {
+            var attacker = state.GetCardState(attackerId);
+
+            if (attacker.Position == target) return LedgeFightRejection.OwnSpace;
+            if (!state.AreAdjacent(attacker.Position, target)) return LedgeFightRejection.OutOfRange;
+
+            var space = state.GetSpaceAt(target);
+            if (!space.IsOccupied) return LedgeFightRejection.EmptySpace;
+
+            if (!attacker.Orientation.IsConfused())
+                for (int i = 0; i < space.Cards.Count; i++)
+                    if (state.TryGetCardState(space.Cards[i], out var occupant)
+                        && LedgeAllegiance.IsAllyOf(state, occupant, attacker.OwnerIndex))
+                        return LedgeFightRejection.AlliedSpace;
+
+            // Every known exclusion is covered above, so reaching here would
+            // mean GetCandidates grew a rule this explanation has not learned
+            // about. Report the honest fallback rather than guessing.
+            return LedgeFightRejection.OutOfRange;
         }
 
         /// Colour preference for a Dark action.
@@ -241,24 +321,7 @@ namespace Magi.LedgeTCG
             return a.ColorRank > b.ColorRank;
         }
 
-        /// Same rule as LedgeRules.IsAllyOf: cards sharing a non-neutral
-        /// controller are allies. Duplicated rather than shared because
-        /// LedgeRules' copy is private and this slice deliberately does not
-        /// modify LedgeRules — worth unifying when ApplyFight adopts the
-        /// matcher.
-        private static bool IsAllyOf(LedgeGameState state, LedgeCardState card, int playerIndex)
-        {
-            if (card.OwnerIndex != playerIndex) return false;
-            return !state.Players[card.OwnerIndex].IsNeutral;
-        }
-
-        /// An enemy is a card under a DIFFERENT, non-neutral controller.
-        /// Neutral cards are deliberately neither ally nor enemy, which is
-        /// what puts them in their own, lower-preference tier.
-        private static bool IsEnemyOf(LedgeGameState state, LedgeCardState card, int playerIndex)
-        {
-            if (card.OwnerIndex == playerIndex) return false;
-            return !state.Players[card.OwnerIndex].IsNeutral;
-        }
+        // Allegiance predicates now live in LedgeAllegiance (CP023), shared
+        // with LedgeRules so the two cannot drift.
     }
 }

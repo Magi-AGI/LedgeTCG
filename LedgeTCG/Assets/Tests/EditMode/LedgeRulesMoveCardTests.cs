@@ -34,8 +34,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
     {
         private static LedgeGameState Setup(out LedgePosition alicePos, out LedgePosition bobPos)
         {
-            alicePos = new LedgePosition(0, 0);
-            bobPos = new LedgePosition(1, 4);
+            alicePos = new LedgePosition(0, 7);
+            bobPos = new LedgePosition(1, 7);
             var s = new LedgeGameState();
             s.AddPlayer(new LedgePlayer(0, "Alice"));
             s.AddPlayer(new LedgePlayer(1, "Bob"));

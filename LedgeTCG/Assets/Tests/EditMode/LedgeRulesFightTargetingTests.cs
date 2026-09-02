@@ -27,7 +27,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         private static LedgeGameState Setup(out LedgePosition alicePos, out LedgePosition bobPos)
         {
             alicePos = new LedgePosition(0, 4);
-            bobPos = new LedgePosition(1, 4);
+            bobPos = new LedgePosition(1, 7);
             var s = new LedgeGameState();
             s.AddPlayer(new LedgePlayer(0, "Alice"));
             s.AddPlayer(new LedgePlayer(1, "Bob"));
@@ -52,7 +52,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Fighting_an_allied_card_is_illegal()
         {
             var s = Setup(out var alicePos, out _);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 101, 0, alicePos, light: 1);
 
             Assert.Throws<InvalidOperationException>(
@@ -65,7 +65,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // The CP003 shortcut this replaces. Your core is your ally.
             var s = Setup(out var alicePos, out _);
             s.Players[0].CoreCardId = new LedgeCardId(101);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 101, 0, alicePos, light: 1);
 
             Assert.Throws<InvalidOperationException>(
@@ -89,7 +89,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Fighting_an_enemy_card_is_legal()
         {
             var s = Setup(out _, out var bobPos);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 200, 1, bobPos, light: 1);
 
             Assert.DoesNotThrow(
@@ -104,8 +104,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var neutral = new LedgePlayer(2, "Neutral") { IsNeutral = true };
             s.AddPlayer(neutral);
             s.AddZone(new LedgeZone(2, 2, 3, 3));
-            var neutralPos = new LedgePosition(2, 4);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var neutralPos = new LedgePosition(2, 7);
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 300, 2, neutralPos, light: 1);
 
             Assert.DoesNotThrow(
@@ -121,12 +121,12 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = Setup(out _, out _);
             s.AddPlayer(new LedgePlayer(2, "Neutral") { IsNeutral = true });
             s.AddZone(new LedgeZone(2, 2, 3, 3));
-            var attacker = Place(s, 300, 2, new LedgePosition(2, 0));
-            Place(s, 301, 2, new LedgePosition(2, 4), light: 1);
+            var attacker = Place(s, 300, 2, new LedgePosition(2, 4));
+            Place(s, 301, 2, new LedgePosition(2, 7), light: 1);
             s.SetActivePlayer(2);
 
             Assert.DoesNotThrow(
-                () => LedgeRules.Apply(s, new LedgeFightAction(2, attacker, new LedgePosition(2, 4))));
+                () => LedgeRules.Apply(s, new LedgeFightAction(2, attacker, new LedgePosition(2, 7))));
         }
 
         [Test]
@@ -142,7 +142,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // Destruction resolves against the whole space, so a mixed
             // stack cannot be fought without hitting the ally too.
             var s = Setup(out _, out var bobPos);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 200, 1, bobPos, light: 1);   // enemy
             Place(s, 101, 0, bobPos, light: 1);   // ally standing on Bob's zone
 
@@ -158,7 +158,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Rejected_ally_Fight_leaves_attacker_and_target_untouched()
         {
             var s = Setup(out var alicePos, out _);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 101, 0, alicePos, light: 1);
 
             Assert.Throws<InvalidOperationException>(
@@ -171,8 +171,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Rejected_empty_target_Fight_leaves_attacker_and_board_untouched()
         {
             var s = Setup(out _, out _);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
-            var emptyPos = new LedgePosition(1, 0);
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
+            var emptyPos = new LedgePosition(1, 7);
 
             Assert.Throws<InvalidOperationException>(
                 () => LedgeRules.Apply(s, new LedgeFightAction(0, attacker, emptyPos)));
@@ -188,7 +188,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         public void Rejected_wrong_step_Fight_leaves_attacker_and_target_untouched()
         {
             var s = Setup(out _, out var bobPos);
-            var attacker = Place(s, 100, 0, new LedgePosition(0, 0));
+            var attacker = Place(s, 100, 0, new LedgePosition(0, 7));
             Place(s, 200, 1, bobPos, light: 1);
             s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
 

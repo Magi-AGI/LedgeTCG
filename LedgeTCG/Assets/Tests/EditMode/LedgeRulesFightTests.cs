@@ -21,8 +21,10 @@ namespace Magi.LedgeTCG.Tests.EditMode
     {
         private static LedgeGameState Setup(out LedgePosition alicePos, out LedgePosition bobPos)
         {
-            alicePos = new LedgePosition(0, 4);
-            bobPos = new LedgePosition(1, 4);
+            // CP023: attacker sits on zone 0 front-row centre so it is
+            // cross-zone adjacent to bobPos. Fight is now range-gated.
+            alicePos = new LedgePosition(0, 7);
+            bobPos = new LedgePosition(1, 7);
             var s = new LedgeGameState();
             s.AddPlayer(new LedgePlayer(0, "Alice"));
             s.AddPlayer(new LedgePlayer(1, "Bob"));
@@ -58,16 +60,28 @@ namespace Magi.LedgeTCG.Tests.EditMode
         }
 
         [Test]
-        public void Fight_reaches_across_zones_where_passive_energy_cannot()
+        public void Fight_reaches_across_zones_from_the_front_row_where_passive_energy_cannot()
         {
             // The CP001 blocker: without this there is no legal way to
             // affect an opponent's card, so a mirror match is unwinnable.
+            //
+            // CP023 narrowed the claim rather than removing it. Fight still
+            // has reach passive energy lacks, but only along the front-row
+            // join — so this test now asserts BOTH halves: the front row
+            // reaches across, and the back row does not. Keeping only the
+            // first half would let an unlimited-range regression pass.
             var s = Setup(out var alicePos, out var bobPos);
             var attacker = Place(s, 100, 0, alicePos);
-            Place(s, 200, 1, bobPos, light: 1);
+            Place(s, 200, 1, bobPos, light: 3);
 
             Assert.DoesNotThrow(
-                () => LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos)));
+                () => LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos)),
+                "front row to facing front row is the cross-zone path");
+
+            var backRow = Place(s, 101, 0, new LedgePosition(0, 1));
+            Assert.Throws<InvalidOperationException>(
+                () => LedgeRules.Apply(s, new LedgeFightAction(0, backRow, bobPos)),
+                "a back-row card has no cross-zone reach at all");
         }
 
         [Test]

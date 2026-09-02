@@ -317,12 +317,12 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 {
                     new()
                     {
-                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 0,
+                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 7,
                         orientation = LedgeOrientation.FaceUpUpright,
                     },
                     new()
                     {
-                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 4,
+                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 7,
                         orientation = LedgeOrientation.FaceUpUpright,
                     },
                 };
@@ -337,7 +337,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 id => result.Catalog[id].displayName == "Embersprite");
 
             LedgeRules.Apply(
-                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 4)));
+                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 7)));
 
             Assert.IsFalse(
                 state.CardStates.ContainsKey(targetId),
@@ -358,12 +358,12 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 {
                     new()
                     {
-                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 0,
+                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 7,
                         orientation = LedgeOrientation.FaceUpUpright,
                     },
                     new()
                     {
-                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 4,
+                        card = target, ownerIndex = 1, zoneId = 1, spaceId = 7,
                         orientation = LedgeOrientation.FaceUpUpright,
                     },
                 };
@@ -378,7 +378,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 id => result.Catalog[id].displayName == "Embersprite");
 
             LedgeRules.Apply(
-                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 4)));
+                state, new LedgeFightAction(0, attackerId, new LedgePosition(1, 7)));
 
             Assert.IsTrue(state.CardStates.ContainsKey(targetId));
         }
