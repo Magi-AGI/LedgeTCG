@@ -215,6 +215,66 @@ namespace Magi.LedgeTCG
             return true;
         }
 
+        /// Every space `attackerId` could legally Fight, best-first, straight
+        /// from LedgeFightMatcher. The controller adds no legality of its own
+        /// — this is the same membership LedgeRules.ApplyFight enforces — so a
+        /// UI can render every option from it. Element 0 is the default
+        /// suggestion; the rest remain valid player overrides.
+        ///
+        /// Target legality only: the turn step, attacker ownership and the
+        /// Down cost are checked when the Fight is submitted. Empty before
+        /// Initialize, for an attacker not on the grid, or with nothing in
+        /// range.
+        public IReadOnlyList<LedgeFightCandidate> GetFightTargets(LedgeCardId attackerId)
+        {
+            if (state == null || !state.TryGetCardState(attackerId, out _))
+                return Array.Empty<LedgeFightCandidate>();
+            return LedgeFightMatcher.GetCandidates(state, attackerId);
+        }
+
+        /// The matcher's default Fight target for `attackerId`. A suggestion,
+        /// never a filter: GetFightTargets still lists every alternative and
+        /// TryFight accepts any of them. False when there is nothing to
+        /// suggest; nothing is mutated either way.
+        public bool TryGetDefaultFightTarget(LedgeCardId attackerId, out LedgePosition target)
+        {
+            if (state == null || !state.TryGetCardState(attackerId, out _))
+            {
+                target = default;
+                return false;
+            }
+            return LedgeFightMatcher.TryFindDefaultTarget(state, attackerId, out target);
+        }
+
+        /// Accept-the-suggestion Fight: the active player's `attackerId`
+        /// fights its default target. Logs and returns false when there is
+        /// no default to accept.
+        public bool TryFight(LedgeCardId attackerId)
+        {
+            if (state == null || state.IsGameOver) return false;
+            if (!TryGetDefaultFightTarget(attackerId, out var target))
+            {
+                Debug.LogWarning($"Rejected Fight: {attackerId} has no legal target");
+                return false;
+            }
+            return TryFight(attackerId, target);
+        }
+
+        /// Player-override Fight: the active player's `attackerId` fights
+        /// exactly `target`, default or not. The choice goes through
+        /// LedgeFightAction and LedgeRules.ApplyFight unchanged, so no
+        /// GetFightTargets entry is eliminated on target grounds and
+        /// anything outside that list is rejected without mutation.
+        ///
+        /// Target eligibility is not the whole gate: the turn step, attacker
+        /// ownership and the Down cost are still checked on submission, so a
+        /// listed target can be refused when the attacker cannot act or pay.
+        public bool TryFight(LedgeCardId attackerId, LedgePosition target)
+        {
+            if (state == null) return false;
+            return TryApply(new LedgeFightAction(state.ActivePlayerIndex, attackerId, target));
+        }
+
         private void AnnounceWinnerIfNeeded()
         {
             if (!state.IsGameOver || gameOverLogged) return;
