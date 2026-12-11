@@ -1,14 +1,13 @@
 {
   "dependencies": {
     "com.coplaydev.unity-mcp": {
-      "version": "9.6.6",
+      "version": "file:com.coplaydev.unity-mcp",
       "depth": 0,
-      "source": "registry",
+      "source": "embedded",
       "dependencies": {
         "com.unity.nuget.newtonsoft-json": "3.0.2",
         "com.unity.test-framework": "1.1.31"
-      },
-      "url": "https://package.openupm.com"
+      }
     },
     "com.magi.ledgeboardgame": {
       "version": "file:..\\..\\..\\LedgeBoardGame\\LedgeBoardGame\\Assets\\_Project\\Scripts",
