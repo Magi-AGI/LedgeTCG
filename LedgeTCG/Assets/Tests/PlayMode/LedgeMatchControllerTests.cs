@@ -73,7 +73,7 @@ namespace Magi.LedgeTCG.Tests.PlayMode
                 var corePos = c.State.GetCardState(coreId).Position;
 
                 Assert.IsTrue(c.TryApply(new LedgeMoveEnergyAction(0, Tone.Light, corePos)));
-                var stack = c.State.GetSpaceAt(corePos).Energy;
+                var stack = c.State.TopCardEnergyAt(corePos);   // v10: energy is on the card
                 Assert.AreEqual(1, stack.LightCount);
                 Assert.AreEqual(Tone.Light, stack.BottomTone);
             }
@@ -176,7 +176,7 @@ namespace Magi.LedgeTCG.Tests.PlayMode
 
                 // Place light energy onto the just-played card.
                 Assert.IsTrue(c.TryApply(new LedgeMoveEnergyAction(0, Tone.Light, playPos)));
-                Assert.AreEqual(1, c.State.GetSpaceAt(playPos).Energy.LightCount);
+                Assert.AreEqual(1, c.State.LightCountAt(playPos));
                 Assert.AreEqual(0, c.State.LightEnergyRemaining);
 
                 // Pass out of EP → Execution, then out of Execution →

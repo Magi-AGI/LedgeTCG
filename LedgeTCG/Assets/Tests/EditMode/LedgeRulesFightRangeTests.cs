@@ -20,8 +20,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
     /// silently burn the attacker's orientation for nothing.
     public class LedgeRulesFightRangeTests
     {
-        /// Attacker sits on zone 0's front-row centre (space 7), so its
-        /// neighbours are local 8/6/4/3 plus the cross-zone counterpart (1,7).
+        /// Attacker sits on zone 0's front-row centre (space 7), so its reach
+        /// is local 8/6/4/3 plus zone 1's whole front row (v9, CP024).
         private static readonly LedgePosition AttackerPos = new LedgePosition(0, 7);
         private static readonly LedgePosition AcrossPos = new LedgePosition(1, 7);
         private static readonly LedgePosition LocalAdjacentPos = new LedgePosition(0, 4);
@@ -38,14 +38,21 @@ namespace Magi.LedgeTCG.Tests.EditMode
             return s;
         }
 
+        /// v10: cards hit for their printed Dark; Dark 1 is one counter at
+        /// Scale 0 — the single-counter Fight these tests were written around.
         private static LedgeCardId Place(
             LedgeGameState s, int cardId, int ownerIndex, LedgePosition pos,
-            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright)
+            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright, long dark = 1)
         {
             var id = new LedgeCardId(cardId);
-            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light));
+            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light, dark));
             return id;
         }
+
+        /// v10: a Bob card on Bob's front row (col 0), so FarPos (row 0) is
+        /// two rows behind Bob's RELATIVE front. Without it FarPos would BE
+        /// Bob's front line and in reach.
+        private static readonly LedgePosition BobScreenPos = new LedgePosition(1, 6);
 
         private static LedgeCardId PlaceAttacker(
             LedgeGameState s, LedgeOrientation o = LedgeOrientation.FaceUpUpright)
@@ -62,8 +69,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var space = s.GetSpaceAt(target);
             Assert.AreEqual(expectedOrientation, s.GetCardState(attackerId).Orientation,
                 "a rejected Fight must not pay the Down cost");
-            Assert.AreEqual(0, space.Energy.DarkCount,
-                "a rejected Fight must not add dark energy");
+            foreach (var cs in s.CardStates.Values)
+                Assert.IsTrue(cs.Energy.IsEmpty, "a rejected Fight must not add energy to any card");
             Assert.AreEqual(expectedCardCount, space.Cards.Count,
                 "a rejected Fight must not destroy anything");
             Assert.IsFalse(s.IsGameOver, "a rejected Fight must not end the game");
@@ -76,6 +83,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = Setup();
             var attacker = PlaceAttacker(s);
+            Place(s, 201, 1, BobScreenPos, light: 5);
             Place(s, 200, 1, FarPos, light: 5);
 
             Assert.Throws<InvalidOperationException>(
@@ -96,15 +104,35 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, AcrossPos));
 
             Assert.AreEqual(LedgeOrientation.FaceUpSideRight, s.GetCardState(attacker).Orientation);
-            Assert.AreEqual(1, s.GetSpaceAt(AcrossPos).Energy.DarkCount);
+            Assert.AreEqual(1, s.DarkCountAt(AcrossPos));
         }
 
         [Test]
-        public void A_back_row_attacker_cannot_reach_across_the_zone_boundary()
+        public void An_off_column_front_row_enemy_is_in_reach_and_succeeds()
         {
-            // Only the front row connects across. This is what gives the front
-            // line its meaning.
+            // v9 (CP024, Lake): the column does not limit targeting. Before
+            // this, (1,8) was OutOfRange from (0,7) because the seam join is
+            // same-column; now the front row reaches the whole front row.
             var s = Setup();
+            var attacker = PlaceAttacker(s);
+            var offColumn = new LedgePosition(1, 8);
+            Place(s, 200, 1, offColumn, light: 5);
+
+            LedgeRules.Apply(s, new LedgeFightAction(0, attacker, offColumn));
+
+            Assert.AreEqual(LedgeOrientation.FaceUpSideRight, s.GetCardState(attacker).Orientation);
+            Assert.AreEqual(1, s.DarkCountAt(offColumn));
+        }
+
+        [Test]
+        public void An_attacker_behind_its_own_front_line_cannot_reach_across()
+        {
+            // v10 (CP025): range counts rows from each side's RELATIVE front.
+            // Alice's front line is row 2 (card 102); the attacker stands two
+            // rows behind it, so range 1 is used up before it crosses — even
+            // though Bob's lone card is itself Bob's front line.
+            var s = Setup();
+            Place(s, 102, 0, new LedgePosition(0, 7), light: 5);
             var backRow = Place(s, 100, 0, new LedgePosition(0, 1));
             Place(s, 200, 1, new LedgePosition(1, 1), light: 5);
 
@@ -142,7 +170,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, LocalAdjacentPos));
 
             Assert.AreEqual(LedgeOrientation.FaceUpSideRight, s.GetCardState(attacker).Orientation);
-            Assert.AreEqual(1, s.GetSpaceAt(LocalAdjacentPos).Energy.DarkCount);
+            Assert.AreEqual(1, s.DarkCountAt(LocalAdjacentPos));
         }
 
         // ---- 3. confusion becomes executable, but range survives it ----
@@ -158,7 +186,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, LocalAdjacentPos));
 
-            Assert.AreEqual(1, s.GetSpaceAt(LocalAdjacentPos).Energy.DarkCount,
+            Assert.AreEqual(1, s.DarkCountAt(LocalAdjacentPos),
                 "dark energy lands normally");
             Assert.AreEqual(LedgeOrientation.FaceDownUpright, s.GetCardState(attacker).Orientation,
                 "confused pays Down like any other attacker");
@@ -206,7 +234,10 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, AcrossPos));
 
-            Assert.AreEqual(1, s.GetSpaceAt(AcrossPos).Energy.DarkCount);
+            // v10: the counter lands on the struck card — the matcher's ranked
+            // occupant, here Bob's card at the bottom of the stack.
+            Assert.AreEqual(1, s.GetCardState(new LedgeCardId(200)).Energy.DarkCount);
+            Assert.AreEqual(0, s.GetCardState(new LedgeCardId(101)).Energy.DarkCount);
         }
 
         // ---- 5. invalid and empty targets ----
@@ -257,7 +288,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = Setup();
             var attacker = PlaceAttacker(s);
-            Place(s, 200, 1, FarPos, light: 5);            // out of range
+            Place(s, 201, 1, BobScreenPos, light: 5);      // Bob's front line
+            Place(s, 200, 1, FarPos, light: 5);            // two rows behind it: out of range
             Place(s, 101, 0, LocalAdjacentPos, light: 5);  // adjacent ally
             // AcrossPos left empty
 

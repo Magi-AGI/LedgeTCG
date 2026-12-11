@@ -39,6 +39,13 @@ namespace Magi.LedgeTCG
         public int? WinnerIndex { get; private set; }
         public bool IsGameOver => WinnerIndex.HasValue;
 
+        /// v10: the exchange the most recent accepted Fight actually
+        /// executed (null before any). Read-only record for status lines and
+        /// for proving a preview matched the executed result.
+        public LedgeFightOutcome LastFight { get; private set; }
+
+        internal void RecordLastFight(LedgeFightOutcome outcome) => LastFight = outcome;
+
         /// Per-EnergyPlacement-step budget. The rules engine grants
         /// (1,1) when transitioning CardPlacement → EnergyPlacement and
         /// clears both back to zero when the step ends.
@@ -114,6 +121,14 @@ namespace Magi.LedgeTCG
         /// cross-zone in zone-index order) and the result is duplicate-free,
         /// since local and cross-zone entries never share a ZoneId.
         ///
+        /// v9: this is BOARD GEOMETRY — which hex faces which across the seam
+        /// — and since CP024 it is neither the Fight reach nor the movement
+        /// step. Fight reach is LedgeFightReach (v10: counted in formation
+        /// rows from each side's RELATIVE front, not from this physical front
+        /// row); a free-move step is LedgeMovement (touching hexes on the
+        /// card's own board only, never across the seam). Neither widens or
+        /// borrows this adjacency, so no fake adjacency is ever added.
+        ///
         /// Throws for an invalid source position, matching GetSpaceAt exactly:
         /// InvalidOperationException for an unknown zone,
         /// ArgumentOutOfRangeException for a space outside that zone.
@@ -177,6 +192,54 @@ namespace Magi.LedgeTCG
             cardStats[id] = new LedgeCardStats(light, dark);
         }
 
+        /// v10: full-stats form — energy cost (card size) and range included.
+        public void RegisterCardStats(LedgeCardId id, LedgeCardStats stats)
+        {
+            if (stats.Light < 0) throw new ArgumentOutOfRangeException(nameof(stats));
+            if (stats.Dark < 0) throw new ArgumentOutOfRangeException(nameof(stats));
+            cardStats[id] = stats;
+        }
+
+        /// v10 DEV CONTROL: sets the Fight range of a card already on the grid.
+        /// No card data carries a range yet (the wiki template has no such
+        /// field), so this is how the demo shows range 2 next to range 1. It
+        /// changes only the runtime card, never a card asset; reach is derived
+        /// from the live board on every query, so the next query sees it.
+        public void SetCardRange(LedgeCardId id, int range)
+        {
+            if (!cardStates.TryGetValue(id, out var card))
+                throw new InvalidOperationException($"{id} is not on the grid");
+            card.SetRange(range);
+        }
+
+        /// v10 READ-ONLY convenience: the Dark / Light counters on the top card
+        /// of `pos`, or 0 for an empty hex (a hex holds no energy of its own).
+        public int DarkCountAt(LedgePosition pos) =>
+            TryGetTopCard(pos, out var card) ? card.Energy.DarkCount : 0;
+
+        public int LightCountAt(LedgePosition pos) =>
+            TryGetTopCard(pos, out var card) ? card.Energy.LightCount : 0;
+
+        /// The energy of the top card at `pos` — for seeding counters onto a
+        /// card that is already on the grid. THROWS for an empty hex: a hex
+        /// has no energy of its own, so there is nothing to write to.
+        public TokenStack TopCardEnergyAt(LedgePosition pos)
+        {
+            if (!TryGetTopCard(pos, out var card))
+                throw new InvalidOperationException(
+                    $"No card at ({pos.ZoneId},{pos.SpaceId}) — energy lives on cards (v10)");
+            return card.Energy;
+        }
+
+        /// The top card of the stack at `pos`, or false for an empty hex.
+        /// Throws for an invalid position, like GetSpaceAt.
+        public bool TryGetTopCard(LedgePosition pos, out LedgeCardState card)
+        {
+            var space = GetSpaceAt(pos);
+            card = null;
+            return !space.Cards.IsEmpty && cardStates.TryGetValue(space.Cards.Top, out card);
+        }
+
         public bool TryGetCardStats(LedgeCardId id, out LedgeCardStats stats) =>
             cardStats.TryGetValue(id, out stats);
 
@@ -230,6 +293,11 @@ namespace Magi.LedgeTCG
         /// Move a registered card to a new position. Removes it from its
         /// current space's stack (reindexing remaining cards), adds it to
         /// the new space's stack, and updates Position + StackIndex.
+        ///
+        /// v10 (CP025): the card's energy travels with it. Energy lives on
+        /// the card (LedgeCardState.Energy), so there is nothing to copy and
+        /// nothing to clear: the old hex keeps no counters and no other card
+        /// on either hex gains any.
         public void MoveCard(LedgeCardId id, LedgePosition newPosition, bool placeOnTop = true)
         {
             if (!cardStates.TryGetValue(id, out var state))

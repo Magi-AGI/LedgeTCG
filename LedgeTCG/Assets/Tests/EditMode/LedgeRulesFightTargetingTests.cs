@@ -37,12 +37,13 @@ namespace Magi.LedgeTCG.Tests.EditMode
             return s;
         }
 
+        /// v10: Dark 1 = one counter at Scale 0 (cards hit for printed Dark).
         private static LedgeCardId Place(
-            LedgeGameState s, int cardId, int ownerIndex, LedgePosition pos, long light = 0)
+            LedgeGameState s, int cardId, int ownerIndex, LedgePosition pos, long light = 0, long dark = 1)
         {
             var id = new LedgeCardId(cardId);
             s.PlaceCard(new LedgeCardState(
-                id, ownerIndex, LedgeOrientation.FaceUpUpright, pos, stackIndex: 0, light));
+                id, ownerIndex, LedgeOrientation.FaceUpUpright, pos, stackIndex: 0, light, dark));
             return id;
         }
 
@@ -180,7 +181,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.AreEqual(
                 LedgeOrientation.FaceUpUpright, s.GetCardState(attacker).Orientation,
                 "Rejected Fight must not spend the Down");
-            Assert.AreEqual(0, s.GetSpaceAt(emptyPos).Energy.DarkCount);
+            Assert.AreEqual(0, s.DarkCountAt(emptyPos));
             Assert.IsFalse(s.IsGameOver);
         }
 
@@ -210,7 +211,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             Assert.AreEqual(
                 LedgeOrientation.FaceUpUpright, s.GetCardState(bobsCard).Orientation);
-            Assert.AreEqual(0, s.GetSpaceAt(alicePos).Energy.DarkCount);
+            Assert.AreEqual(0, s.DarkCountAt(alicePos));
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
         }
 
@@ -220,9 +221,11 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.AreEqual(
                 LedgeOrientation.FaceUpUpright, s.GetCardState(attacker).Orientation,
                 "Rejected Fight must not spend the Down");
-            var energy = s.GetSpaceAt(targetPos).Energy;
-            Assert.AreEqual(0, energy.DarkCount, "Rejected Fight must not add energy");
-            Assert.IsNull(energy.BottomTone);
+            foreach (var cs in s.CardStates.Values)
+            {
+                Assert.AreEqual(0, cs.Energy.DarkCount, "Rejected Fight must not add energy");
+                Assert.IsNull(cs.Energy.BottomTone);
+            }
             Assert.IsTrue(
                 s.CardStates.ContainsKey(new LedgeCardId(survivingTargetId)),
                 "Rejected Fight must not destroy");

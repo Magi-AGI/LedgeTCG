@@ -29,13 +29,33 @@ namespace Magi.LedgeTCG
         /// AllegianceTier.
         public readonly int ColorRank;
 
+        /// v10 (CP025): 0 when the attacker is predicted to SURVIVE this
+        /// Fight, 1 when it is predicted to be destroyed. The THIRD sort key —
+        /// Lake: "color outranks survival". A preference cue only: it never
+        /// removes a candidate, so a fight you would lose stays legal.
+        public readonly int SurvivalRank;
+
+        /// v10: the predicted exchange (LedgeFightResolution.Preview — the
+        /// same computation ApplyFight executes). Null only for a candidate
+        /// built by hand without one.
+        public readonly LedgeFightOutcome Outcome;
+
         public LedgeFightCandidate(
             LedgePosition position, LedgeCardId bestOccupant, int allegianceTier, int colorRank)
+            : this(position, bestOccupant, allegianceTier, colorRank, 0, null)
+        {
+        }
+
+        public LedgeFightCandidate(
+            LedgePosition position, LedgeCardId bestOccupant, int allegianceTier, int colorRank,
+            int survivalRank, LedgeFightOutcome outcome)
         {
             Position = position;
             BestOccupant = bestOccupant;
             AllegianceTier = allegianceTier;
             ColorRank = colorRank;
+            SurvivalRank = survivalRank;
+            Outcome = outcome;
         }
     }
 
@@ -69,9 +89,20 @@ namespace Magi.LedgeTCG
     ///
     /// Two accepted design points shape it:
     ///
-    ///   RANGE is one step, taken from LedgeGameState.NeighborsOf (CP021).
-    ///   The matcher never scans zones; it walks adjacency, so cross-zone
-    ///   front-row geometry lives in exactly one place.
+    ///   RANGE comes from LedgeFightReach, the one home of the reach rule
+    ///   (v10, CP025): the touching hexes within a zone, plus — across the
+    ///   seam — every space whose row cost (1 + attacker depth + target depth,
+    ///   depths counted from each side's RELATIVE front) is within the
+    ///   attacker's range. Columns never matter. Reach is NOT board adjacency
+    ///   (LedgeGameState.NeighborsOf keeps its same-column seam facing) and
+    ///   NOT movement (LedgeMovement), so it fakes no adjacency and moves
+    ///   nothing.
+    ///
+    ///   SURVIVAL (v10) is the third ranking key, after allegiance and
+    ///   colour: a target the attacker is predicted to survive is suggested
+    ///   before one it is not. The prediction is LedgeFightResolution.Preview
+    ///   — the exchange ApplyFight executes — so the cue cannot drift from
+    ///   the result. Like colour, it ranks and never filters.
     ///
     ///   COLOUR is a RANKING, not a filter (CP016 decision #1). Dark prefers
     ///   Opposite but will still attack Same if that is all that is in range.
@@ -94,12 +125,18 @@ namespace Magi.LedgeTCG
         private const int TierEnemy   = 0;
         private const int TierNeutral = 1;
 
+        // v10 (CP025): predicted survival is the THIRD key — after allegiance
+        // and colour (Lake: "color outranks survival"). Suggests, never
+        // filters.
+        private const int SurvivalYes = 0;
+        private const int SurvivalNo  = 1;
+
         /// Every in-range space this attacker could legally Fight, ordered
         /// best-first. Empty when nothing is reachable — that is an ordinary
         /// outcome, not an error.
         ///
         /// Eligibility, for an unconfused attacker:
-        ///   - the space is adjacent (range 1) and occupied;
+        ///   - the space is in reach (LedgeFightReach) and occupied;
         ///   - it holds no ally. A space with ANY non-neutral ally is off
         ///     limits even if an enemy shares it, mirroring CP004: Fight
         ///     destruction hits the whole space, so a mixed stack would be
@@ -135,8 +172,12 @@ namespace Magi.LedgeTCG
 
             var candidates = new List<LedgeFightCandidate>();
 
-            // Adjacency order is the tie-break, so preserve it.
-            foreach (var pos in state.NeighborsOf(attacker.Position))
+            // Reach order is the tie-break, so preserve it. It is a fixed
+            // board order (touching hexes, then the other boards front row
+            // first, column by column) and carries no preference of its own —
+            // see IsTie. v10: reach is the attacker's own RANGE counted in
+            // formation rows from both relative fronts (LedgeFightReach).
+            foreach (var pos in LedgeFightReach.ReachOf(state, attacker.Position, attacker.Range))
             {
                 var space = state.GetSpaceAt(pos);
                 if (!space.IsOccupied) continue;
@@ -177,7 +218,12 @@ namespace Magi.LedgeTCG
                 // would hit an enemy — a shared enemy/neutral space included.
                 int tier = confused || holdsEnemy ? TierEnemy : TierNeutral;
 
-                candidates.Add(new LedgeFightCandidate(pos, bestOccupant, tier, bestRank));
+                // v10: the predicted exchange with the card this Fight would
+                // hit — the very computation ApplyFight executes.
+                var outcome = LedgeFightResolution.Preview(state, attackerId, bestOccupant);
+                int survival = outcome.AttackerSurvives ? SurvivalYes : SurvivalNo;
+
+                candidates.Add(new LedgeFightCandidate(pos, bestOccupant, tier, bestRank, survival, outcome));
             }
 
             StableSortByRank(candidates);
@@ -210,9 +256,10 @@ namespace Magi.LedgeTCG
         ///
         /// Position validity is NOT this function's job. A structurally
         /// invalid target — unknown zone, or a space id outside the grid —
-        /// simply fails the adjacency test and reports OutOfRange rather than
+        /// simply fails the reach test and reports OutOfRange rather than
         /// throwing, because that check short-circuits before the target space
-        /// is ever looked up.
+        /// is ever looked up. LedgeFightReach.ExplainGap says WHICH part of
+        /// the reach policy an OutOfRange target misses.
         ///
         /// That is safe for ApplyFight, which calls GetSpaceAt on the target
         /// first and so throws on an invalid position before reaching here.
@@ -242,7 +289,8 @@ namespace Magi.LedgeTCG
             var attacker = state.GetCardState(attackerId);
 
             if (attacker.Position == target) return LedgeFightRejection.OwnSpace;
-            if (!state.AreAdjacent(attacker.Position, target)) return LedgeFightRejection.OutOfRange;
+            if (!LedgeFightReach.IsInReach(state, attacker.Position, target, attacker.Range))
+                return LedgeFightRejection.OutOfRange;
 
             var space = state.GetSpaceAt(target);
             if (!space.IsOccupied) return LedgeFightRejection.EmptySpace;
@@ -291,11 +339,70 @@ namespace Magi.LedgeTCG
             return RankSame;
         }
 
-        /// Insertion sort by allegiance tier first, then colour rank,
-        /// preserving insertion (adjacency) order within an equal pair.
+        /// Plain words for a candidate's ColorRank (v8), kept beside the rank
+        /// constants it describes so a UI cannot re-derive the ordering.
+        /// DIAGNOSTIC ONLY, like TryExplainRejection: colour ranks legal
+        /// candidates for the default suggestion and never gates legality.
+        ///
+        /// v9: names the colour MATCH, not a place in the target list. v8 said
+        /// "ranked 2nd", which reads as "this target came second" when two
+        /// targets are in fact tied — exactly the misreport Lake's CP024
+        /// brief rules out. Where a target sits among the others is
+        /// PreferencePlaceOf's job.
+        public static string DescribeColorRank(int colorRank)
+        {
+            switch (colorRank)
+            {
+                case RankOpposite: return "opposite colours, the strongest colour match";
+                case RankAdjacent: return "neighbouring colours, the 2nd-strongest colour match";
+                case RankUnknown: return "unrelated or unknown colours, the 3rd-strongest colour match";
+                case RankSame: return "the same colours, the weakest colour match";
+                default: return "an unranked colour pairing";
+            }
+        }
+
+        /// True when two candidates are indistinguishable by EVERY preference
+        /// the matcher has: same allegiance tier, same colour rank and (v10)
+        /// the same predicted survival.
+        ///
+        /// Their relative order is then only the deterministic board-order
+        /// tie-break (reach order), which is not a judgement about which is
+        /// the better target. A UI must present such candidates as tied rather
+        /// than as first and second — and the default suggestion among them
+        /// as "first in board order", never as "better".
+        public static bool IsTie(LedgeFightCandidate a, LedgeFightCandidate b) =>
+            a.AllegianceTier == b.AllegianceTier && a.ColorRank == b.ColorRank
+            && a.SurvivalRank == b.SurvivalRank;
+
+        /// The 1-based preference PLACE of candidates[index] in a list
+        /// returned by GetCandidates, with tied candidates sharing a place
+        /// (1, 1, 2 — dense), plus how many candidates share it (1 = no tie).
+        ///
+        /// Reads the matcher's own ordering keys rather than letting a UI
+        /// re-derive them, so "tied" and "preferred" have one definition.
+        public static int PreferencePlaceOf(
+            IReadOnlyList<LedgeFightCandidate> candidates, int index, out int sharedBy)
+        {
+            if (candidates == null) throw new ArgumentNullException(nameof(candidates));
+            if (index < 0 || index >= candidates.Count)
+                throw new ArgumentOutOfRangeException(nameof(index));
+
+            int place = 1;
+            for (int i = 1; i <= index; i++)
+                if (!IsTie(candidates[i - 1], candidates[i])) place++;
+
+            sharedBy = 0;
+            for (int i = 0; i < candidates.Count; i++)
+                if (IsTie(candidates[i], candidates[index])) sharedBy++;
+            return place;
+        }
+
+        /// Insertion sort by allegiance tier first, then colour rank, then
+        /// (v10) predicted survival, preserving insertion (reach) order within
+        /// an equal pair.
         ///
         /// List.Sort is introsort and NOT stable, which would let equal-ranked
-        /// candidates reorder unpredictably and break the adjacency-order
+        /// candidates reorder unpredictably and break the reach-order
         /// tie-break.
         private static void StableSortByRank(List<LedgeFightCandidate> items)
         {
@@ -318,7 +425,21 @@ namespace Magi.LedgeTCG
         {
             if (a.AllegianceTier != b.AllegianceTier)
                 return a.AllegianceTier > b.AllegianceTier;
-            return a.ColorRank > b.ColorRank;
+            if (a.ColorRank != b.ColorRank)
+                return a.ColorRank > b.ColorRank;
+            return a.SurvivalRank > b.SurvivalRank;
+        }
+
+        /// Plain words for a candidate's predicted outcome (v10), from the
+        /// attacker's side: the preference cue the board and tooltips show.
+        public static string DescribeOutcome(LedgeFightOutcome o)
+        {
+            if (o == null) return "outcome unknown";
+            if (o.AttackerDestroyedBeforeStriking) return "you'd be destroyed before you strike";
+            if (o.AttackerDestroyed && o.DefenderDestroyed) return "both destroyed";
+            if (o.AttackerDestroyed) return "you'd be destroyed";
+            if (o.DefenderDestroyed) return "you survive, it's destroyed";
+            return "both survive";
         }
 
         // Allegiance predicates now live in LedgeAllegiance (CP023), shared

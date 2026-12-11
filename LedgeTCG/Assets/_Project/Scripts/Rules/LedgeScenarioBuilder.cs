@@ -72,7 +72,7 @@ namespace Magi.LedgeTCG
                     if (card != null)
                     {
                         catalog[id] = card;
-                        state.RegisterCardStats(id, card.light, card.dark);
+                        state.RegisterCardStats(id, LedgeCardStats.From(card));
                         state.RegisterCardColors(id, card.colors);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
@@ -92,7 +92,7 @@ namespace Magi.LedgeTCG
                     if (card != null)
                     {
                         catalog[id] = card;
-                        state.RegisterCardStats(id, card.light, card.dark);
+                        state.RegisterCardStats(id, LedgeCardStats.From(card));
                         state.RegisterCardColors(id, card.colors);
                         if (!perPlayerFirstId[i].ContainsKey(card))
                             perPlayerFirstId[i][card] = id;
@@ -107,23 +107,60 @@ namespace Magi.LedgeTCG
                     throw new InvalidOperationException(
                         $"PrePlacedCard ownerIndex {pp.ownerIndex} is out of range");
 
+                // OWNER / ZONE CONSISTENCY GUARD.
+                //
+                // An authored board must not say two different things about
+                // whose card this is. v5's Fight demo seated a card owned by
+                // player 1 inside player 0's zone, and the result was real
+                // engine confusion, not a display bug: the card read as the
+                // opponent's AND sat on our board AND was listed as a legal
+                // enemy Fight target one column from our own attacker.
+                //
+                // THIS IS NOT A NEW RULE AND IT DOES NOT ENCODE ALLEGIANCE BY
+                // ZONE. Allegiance is still decided solely by OwnerIndex in
+                // LedgeAllegiance; the rules never consult the zone. This is
+                // a SETUP-TIME assertion that authored data is internally
+                // consistent, enforced once, here, where the board is built —
+                // so a scenario cannot ship a self-contradicting seat again.
+                //
+                // Neutral controllers are EXEMPT, via the existing
+                // LedgePlayer.IsNeutral semantics (CP004 decision #1): a
+                // neutral player's cards are nobody's ally and nobody's
+                // enemy, so a neutral card legitimately stands on anybody's
+                // board. No new neutral rule is invented here — the exemption
+                // just reads the flag the engine already has.
+                //
+                // Zone ids ARE owner-indexed by this builder's own loop above
+                // (`new LedgeZone(i, i, ...)`), so for a non-neutral card the
+                // check is exactly "is this card standing in its controller's
+                // own zone".
+                if (!state.Players[pp.ownerIndex].IsNeutral
+                    && pp.zoneId >= 0 && pp.zoneId < state.Zones.Count
+                    && state.Zones[pp.zoneId].OwnerIndex != pp.ownerIndex)
+                    throw new InvalidOperationException(
+                        $"PrePlacedCard '{(pp.card != null ? pp.card.displayName : "<null>")}' "
+                        + $"is owned by player {pp.ownerIndex} but seated in zone {pp.zoneId}, "
+                        + $"which belongs to player {state.Zones[pp.zoneId].OwnerIndex}. "
+                        + "A non-neutral card must be seated in its own controller's zone — "
+                        + "otherwise the board contradicts itself about whose card it is. "
+                        + "Mark the controlling player neutral (LedgePlayer.IsNeutral) if a "
+                        + "card is genuinely meant to stand on someone else's board.");
+
                 var id = new LedgeCardId(nextId++);
-                long light = pp.card != null ? pp.card.light : 0;
-                long dark = pp.card != null ? pp.card.dark : 0;
+                // v10: cost (card size) and range ride along with Light/Dark.
                 var cs = new LedgeCardState(
                     id,
                     pp.ownerIndex,
                     pp.orientation,
                     new LedgePosition(pp.zoneId, pp.spaceId),
                     stackIndex: 0,
-                    light,
-                    dark);
+                    LedgeCardStats.From(pp.card));
                 state.PlaceCard(cs);
                 allIds.Add(id);
                 if (pp.card != null)
                 {
                     catalog[id] = pp.card;
-                    state.RegisterCardStats(id, pp.card.light, pp.card.dark);
+                    state.RegisterCardStats(id, LedgeCardStats.From(pp.card));
                     state.RegisterCardColors(id, pp.card.colors);
                     if (!perPlayerFirstId[pp.ownerIndex].ContainsKey(pp.card))
                         perPlayerFirstId[pp.ownerIndex][pp.card] = id;
@@ -154,11 +191,10 @@ namespace Magi.LedgeTCG
                     LedgeOrientation.FaceUpUpright,
                     new LedgePosition(i, centreSpace),
                     stackIndex: 0,
-                    pc.coreCard.light,
-                    pc.coreCard.dark));
+                    LedgeCardStats.From(pc.coreCard)));
                 state.Players[i].CoreCardId = coreId;
                 catalog[coreId] = pc.coreCard;
-                state.RegisterCardStats(coreId, pc.coreCard.light, pc.coreCard.dark);
+                state.RegisterCardStats(coreId, LedgeCardStats.From(pc.coreCard));
                 state.RegisterCardColors(coreId, pc.coreCard.colors);
                 allIds.Add(coreId);
             }

@@ -93,35 +93,39 @@ namespace Magi.LedgeTCG.Tests.PlayMode
         }
 
         [Test]
-        public void EnergyView_hides_when_empty_and_sits_above_card_stack_when_not()
+        public void Zone_hexes_carry_no_energy_glyph_and_a_card_carries_its_own_counters()
         {
+            // v10 (CP025): a hex holds no energy, so the zone view builds no
+            // energy child; each CARD view draws its own counters as board-game
+            // discs (LedgeCardCounterView), hidden while the card has none.
             var go = new GameObject("ZoneUnderTest");
+            var cardGo = new GameObject("CardUnderTest");
             try
             {
                 var view = go.AddComponent<LedgeZoneView>();
                 view.HexSize = 1f;
                 view.CardThickness = 0.04f;
-                var zone = new LedgeZone(0, ownerIndex: 0, width: 3, height: 3);
-                view.Initialize(zone);
+                view.Initialize(new LedgeZone(0, ownerIndex: 0, width: 3, height: 3));
+                Assert.IsNull(view.transform.Find("Hex_0/Energy"), "no per-hex energy glyph any more");
 
-                var energyTransform = view.transform.Find("Hex_0/Energy");
-                Assert.IsNotNull(energyTransform, "Energy child should be built under each hex");
+                var card = cardGo.AddComponent<LedgeCardView>();
+                card.Build(new LedgeCardId(1), null);
+                card.RefreshCounters(new TokenStack());
+                Assert.IsFalse(card.Counters.IsShowing, "no counters, nothing drawn");
 
-                view.RefreshEnergy(0);
-                Assert.IsFalse(energyTransform.gameObject.activeSelf, "Empty energy stays hidden");
-
-                var space = zone.Grid.GetSpace(0);
-                space.Cards.PlaceOnTop(new LedgeCardId(1));
-                space.Cards.PlaceOnTop(new LedgeCardId(2));
-                space.Energy.ResolveEntry(Tone.Dark, 1);
-                view.RefreshEnergy(0);
-
-                Assert.IsTrue(energyTransform.gameObject.activeSelf, "Non-empty energy becomes visible");
-                float expectedY = 2 * 0.04f + LedgeEnergyView.Padding;
-                Assert.AreEqual(expectedY, energyTransform.localPosition.y, 1e-5f,
-                    "Energy glyph sits at stack height plus padding");
+                var stack = new TokenStack();
+                stack.ResolveEntry(Tone.Dark, 1);
+                card.RefreshCounters(stack);
+                Assert.IsTrue(card.Counters.IsShowing);
+                Assert.AreEqual(1, card.Counters.DarkDiscs);
+                Assert.AreSame(cardGo.transform, card.Counters.transform.parent,
+                    "the counters are part of the card, so they move with it");
             }
-            finally { UnityEngine.Object.DestroyImmediate(go); }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+                UnityEngine.Object.DestroyImmediate(cardGo);
+            }
         }
     }
 }

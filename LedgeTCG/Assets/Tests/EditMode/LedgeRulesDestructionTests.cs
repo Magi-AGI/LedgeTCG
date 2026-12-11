@@ -52,8 +52,12 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeGameState s, int ownerIndex, LedgePosition at)
         {
             var id = new LedgeCardId(9000 + ownerIndex);
+            // v10: a Fight hits for the attacker's printed Dark, so the
+            // attacker carries Dark 1 = exactly one counter at Scale 0 — the
+            // single-counter Fight these tests were written around. Light 0
+            // keeps it out of the destruction question entirely.
             s.PlaceCard(new LedgeCardState(
-                id, ownerIndex, LedgeOrientation.FaceUpUpright, at, stackIndex: 0, light: 0));
+                id, ownerIndex, LedgeOrientation.FaceUpUpright, at, stackIndex: 0, light: 0, dark: 1));
             return id;
         }
 
@@ -62,15 +66,17 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 1);
+            var target = s.GetCardState(new LedgeCardId(100));
             var attacker = SeatAttacker(s, 0, new LedgePosition(0, 7));
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
-            var stack = s.GetSpaceAt(pos).Energy;
-            Assert.IsTrue(stack.IsEmpty, "Energy must clear on breach");
-            Assert.IsNull(stack.BottomTone);
+            // v10: the counters were the destroyed CARD's, and left with it.
+            Assert.IsTrue(target.Energy.IsEmpty, "Energy must clear on breach");
+            Assert.IsNull(target.Energy.BottomTone);
+            Assert.AreEqual(0, s.DarkCountAt(pos) + s.LightCountAt(pos), "no counters left on the hex");
         }
 
         [Test]
@@ -84,7 +90,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.IsEmpty(s.Players[1].Discard);
-            var stack = s.GetSpaceAt(pos).Energy;
+            var stack = s.GetCardState(new LedgeCardId(100)).Energy;
             Assert.AreEqual(1, stack.DarkCount);
             Assert.AreEqual(Tone.Dark, stack.BottomTone);
         }
@@ -104,12 +110,17 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(101)));
-            Assert.IsTrue(s.GetSpaceAt(pos).Energy.IsEmpty);
+            Assert.IsTrue(s.GetCardState(new LedgeCardId(101)).Energy.IsEmpty,
+                "v10: the hit lands on the struck card only; its neighbour in the stack carries nothing");
         }
 
         [Test]
-        public void Stacked_cards_both_breached_both_destroyed_with_single_energy_clear()
+        public void Stacked_cards_only_the_struck_card_takes_the_hit()
         {
+            // v10 (CP025): energy belongs to each card, so a Fight's counters
+            // land on the ONE card it hits (the matcher's ranked occupant) —
+            // not on a space shared by the whole stack. Before v10 both cards
+            // here were destroyed by one space-wide counter.
             var s = TwoPlayerSetupInExecution(out var pos);
             PlaceCard(s, 100, 1, pos, light: 1);
             PlaceCard(s, 101, 1, pos, light: 1);
@@ -118,10 +129,9 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(101)));
             Assert.Contains(new LedgeCardId(100), s.Players[1].Discard);
-            Assert.Contains(new LedgeCardId(101), s.Players[1].Discard);
-            Assert.IsTrue(s.GetSpaceAt(pos).Energy.IsEmpty);
+            Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(101)), "the other card was not hit");
+            Assert.IsTrue(s.GetCardState(new LedgeCardId(101)).Energy.IsEmpty);
         }
 
         [Test]
@@ -136,15 +146,15 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // Latent DarkCount on the untouched space — already at breach
             // level — must NOT trigger destruction. Only the touched space
             // runs the scan.
-            var otherSpace = s.GetSpaceAt(other);
-            otherSpace.Energy.SetCount(Tone.Dark, 5);
-            otherSpace.Energy.BottomTone = Tone.Dark;
+            var otherEnergy = s.TopCardEnergyAt(other);
+            otherEnergy.SetCount(Tone.Dark, 5);
+            otherEnergy.BottomTone = Tone.Dark;
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, touched));
 
             Assert.IsFalse(s.CardStates.ContainsKey(new LedgeCardId(100)));
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(200)));
-            Assert.AreEqual(5, otherSpace.Energy.DarkCount);
+            Assert.AreEqual(5, otherEnergy.DarkCount);
         }
 
         [Test]
@@ -222,7 +232,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, pos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.AreEqual(1, s.GetSpaceAt(pos).Energy.DarkCount);
+            Assert.AreEqual(1, s.DarkCountAt(pos));
         }
 
         [Test]
@@ -235,15 +245,15 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = TwoPlayerSetupInExecution(out var pos);
             s.SetTurnStep(LedgeTurnStep.EnergyPlacement);
             PlaceCard(s, 100, 0, pos, light: 2);
-            var space = s.GetSpaceAt(pos);
-            space.Energy.SetCount(Tone.Dark, 1);
-            space.Energy.BottomTone = Tone.Dark;
+            var energy = s.TopCardEnergyAt(pos);
+            energy.SetCount(Tone.Dark, 1);
+            energy.BottomTone = Tone.Dark;
 
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Light, pos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.AreEqual(0, space.Energy.DarkCount);
-            Assert.AreEqual(0, space.Energy.LightCount);
+            Assert.AreEqual(0, energy.DarkCount);
+            Assert.AreEqual(0, energy.LightCount);
         }
 
         [Test]

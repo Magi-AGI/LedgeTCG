@@ -11,8 +11,10 @@ namespace Magi.LedgeTCG.Tests.EditMode
     /// LedgeRules.ApplyFight is deliberately untouched by this slice.
     ///
     /// Two accepted design points drive the shape:
-    ///   - Range is one step, via CP021's LedgeGameState.NeighborsOf. The
-    ///     matcher never scans zones; it walks adjacency.
+    ///   - Range comes from LedgeFightReach (v9): the touching hexes, plus —
+    ///     from the front row — the whole opposing front row (Lake dropped
+    ///     the same-column limit for targeting, CP024). See
+    ///     LedgeFightReachTests for the policy itself.
     ///   - Colour is a RANKING, not a filter (CP016). A Dark action prefers
     ///     Opposite but will still attack a Same-coloured enemy if that is all
     ///     that is in range. This matters: under a hard filter a Rha+Dau
@@ -52,8 +54,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
             return id;
         }
 
-        /// Attacker on zone 0's front-row centre (space 7). Its neighbours are
-        /// local 8/6/4/3 plus the cross-zone counterpart (1,7).
+        /// Attacker on zone 0's front-row centre (space 7). Its reach is the
+        /// local 8/6/4/3 plus zone 1's whole front row (1,6)/(1,7)/(1,8).
         private static LedgeCardId PlaceAttacker(
             LedgeGameState s, LedgeOrientation o = LedgeOrientation.FaceUpUpright)
         {
@@ -80,12 +82,16 @@ namespace Magi.LedgeTCG.Tests.EditMode
         {
             var s = Setup();
             var attacker = PlaceAttacker(s);
-            // Zone 1 back row — reachable from nothing in zone 0.
+            // v10: Bob's front line is a card on his front row, so the zone 1
+            // back row is two rows behind Bob's RELATIVE front — out of a
+            // range-1 card's reach. (Alone it would be Bob's front line.)
+            Place(s, 201, 1, new LedgePosition(1, 6), new[] { LedgeColor.Ela });
             Place(s, 200, 1, new LedgePosition(1, 0), new[] { LedgeColor.Ela });
 
             var candidates = LedgeFightMatcher.GetCandidates(s, attacker);
 
-            CollectionAssert.IsEmpty(candidates.Select(c => c.Position).ToArray());
+            CollectionAssert.DoesNotContain(candidates.Select(c => c.Position).ToArray(),
+                new LedgePosition(1, 0));
         }
 
         [Test]
@@ -241,16 +247,17 @@ namespace Magi.LedgeTCG.Tests.EditMode
         // ---- 6. deterministic tie-break ----
 
         [Test]
-        public void Ties_break_by_adjacency_order_not_by_dictionary_or_rng()
+        public void Ties_break_by_reach_order_not_by_dictionary_or_rng()
         {
             var s = Setup();
             var attacker = PlaceAttacker(s);
-            // Three equally-ranked Opposite enemies.
+            // Four equally-ranked Opposite enemies, one off-column across.
             Place(s, 200, 1, new LedgePosition(0, 3), new[] { LedgeColor.Ela });
             Place(s, 201, 1, new LedgePosition(0, 6), new[] { LedgeColor.Ela });
             Place(s, 202, 1, new LedgePosition(1, 7), new[] { LedgeColor.Ela });
+            Place(s, 203, 1, new LedgePosition(1, 8), new[] { LedgeColor.Ela });
 
-            var order = s.NeighborsOf(new LedgePosition(0, 7)).ToArray();
+            var order = LedgeFightReach.ReachOf(s, new LedgePosition(0, 7)).ToArray();
             var expectedFirst = order.First(
                 p => LedgeFightMatcher.GetCandidates(s, attacker).Any(c => c.Position == p));
 
@@ -343,7 +350,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             Assert.IsFalse(LedgeFightMatcher.TryFindDefaultTarget(s, attacker, out var target));
             Assert.AreEqual(default(LedgePosition), target);
             Assert.AreEqual(before, s.GetCardState(attacker).Orientation);
-            Assert.AreEqual(0, s.GetSpaceAt(new LedgePosition(1, 7)).Energy.DarkCount);
+            Assert.AreEqual(0, s.DarkCountAt(new LedgePosition(1, 7)));
         }
 
         [Test]

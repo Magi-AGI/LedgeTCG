@@ -20,9 +20,22 @@ namespace Magi.LedgeTCG.Tests.PlayMode
     ///
     ///   (0,7) Alice's attacker, Rha+Dau, front-row centre
     ///   (1,7) Bob, Ela     across the front line; Opposite, so the default
-    ///   (0,6) Bob, Glei    adjacent; Unrelated, legal but ranked second
+    ///   (2,7) Carol, Glei  across the OTHER front line; Unrelated, ranked 2nd
     ///   (0,4) Alice, Glei  adjacent ally; a target only while confused
     ///   (1,1) Bob, Ela     Bob's back row; never in range
+    ///
+    /// THREE players, three zones (v6). The two ranked enemies used to be
+    /// (1,7) and (0,6) — i.e. one of them sat on ALICE's own board while
+    /// belonging to Bob. LedgeScenarioBuilder.Apply now rejects that as a
+    /// self-contradicting seat, and rightly: it is the exact defect that made
+    /// Lake's demo board read as confused.
+    ///
+    /// The fixture keeps its original intent by giving the second enemy its
+    /// OWN zone instead, so there are genuinely two reachable enemy spaces,
+    /// both in the enemy tier — which is what lets COLOUR, not allegiance,
+    /// decide the ranking these tests are about. (v9: a front-row attacker now
+    /// reaches every column of each other front row, CP024; the other
+    /// front-row spaces here are empty, so the candidate set is unchanged.)
     ///
     /// Every card has Light 5 at encounter scale 0, so one dark counter never
     /// breaches: a hit stays visible as DarkCount instead of being cleared
@@ -31,7 +44,7 @@ namespace Magi.LedgeTCG.Tests.PlayMode
     {
         private static readonly LedgePosition AttackerPos = new(0, 7);
         private static readonly LedgePosition DefaultPos = new(1, 7);
-        private static readonly LedgePosition AlternativePos = new(0, 6);
+        private static readonly LedgePosition AlternativePos = new(2, 7);
         private static readonly LedgePosition AllyPos = new(0, 4);
         private static readonly LedgePosition FarPos = new(1, 1);
 
@@ -157,11 +170,12 @@ namespace Magi.LedgeTCG.Tests.PlayMode
             scenario.startingTurnStep = LedgeTurnStep.Execution;
             scenario.players.Add(new LedgeScenario.PlayerConfig { displayName = "Alice" });
             scenario.players.Add(new LedgeScenario.PlayerConfig { displayName = "Bob" });
+            scenario.players.Add(new LedgeScenario.PlayerConfig { displayName = "Carol" });
 
             const LedgeOrientation Standing = LedgeOrientation.FaceUpUpright;
             Seat(scenario, "Attacker", 0, AttackerPos, attackerOrientation, LedgeColor.Rha, LedgeColor.Dau);
             Seat(scenario, "OppositeEnemy", 1, DefaultPos, Standing, LedgeColor.Ela);
-            Seat(scenario, "UnrelatedEnemy", 1, AlternativePos, Standing, LedgeColor.Glei);
+            Seat(scenario, "UnrelatedEnemy", 2, AlternativePos, Standing, LedgeColor.Glei);
             Seat(scenario, "Ally", 0, AllyPos, Standing, LedgeColor.Glei);
             Seat(scenario, "BackRowEnemy", 1, FarPos, Standing, LedgeColor.Ela);
 
@@ -182,6 +196,9 @@ namespace Magi.LedgeTCG.Tests.PlayMode
             var card = Track(ScriptableObject.CreateInstance<LedgeCard>());
             card.displayName = name;
             card.light = 5;
+            // v10: a Fight hits for the printed Dark; 1 is one counter at
+            // Scale 0, so a hit still shows as exactly one counter.
+            card.dark = 1;
             card.colors.AddRange(colors);
             scenario.prePlaced.Add(new LedgeScenario.PrePlacedCard
             {
@@ -203,7 +220,7 @@ namespace Magi.LedgeTCG.Tests.PlayMode
             c.State.GetSpaceAt(AttackerPos).Cards.Top;
 
         private static int DarkAt(LedgeMatchController c, LedgePosition pos) =>
-            c.State.GetSpaceAt(pos).Energy.DarkCount;
+            c.State.DarkCountAt(pos);
 
         private static LedgePosition[] Positions(IEnumerable<LedgeFightCandidate> candidates) =>
             candidates.Select(t => t.Position).ToArray();

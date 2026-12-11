@@ -61,7 +61,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
 
-            var stack = s.GetSpaceAt(pos).Energy;
+            var stack = s.TopCardEnergyAt(pos);
             Assert.AreEqual(1, stack.DarkCount, "Energy must accumulate, not clear");
             Assert.AreEqual(Tone.Dark, stack.BottomTone);
         }
@@ -77,7 +77,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(0, Tone.Dark, pos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(100)));
-            Assert.AreEqual(3, s.GetSpaceAt(pos).Energy.DarkCount);
+            Assert.AreEqual(3, s.DarkCountAt(pos));
         }
 
         [Test]

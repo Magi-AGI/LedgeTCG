@@ -23,10 +23,11 @@ namespace Magi.LedgeTCG.Tests.EditMode
     /// Fight's own Down is a Fight COST, not a movement, so fighting never
     /// consumes the movement allowance. A voluntary MoveCard(Down) does.
     ///
-    /// This slice implements only the ORIENTATION directions (Up, Down). The
-    /// planar and stack directions (In, Out, Left, Right, Over, Under) are
-    /// named in the enum so the vocabulary is complete, but throw
-    /// NotSupportedException rather than silently doing nothing.
+    /// This file pins the ORIENTATION directions (Up, Down). Since v9 the
+    /// planar directions (In, Out, Left, Right) are a real one-hex step —
+    /// see LedgeRulesPlanarMoveTests — and only the stack directions (Over,
+    /// Under) still throw NotSupportedException rather than silently doing
+    /// nothing.
     ///
     /// Confused-state targeting (an upside-down card being unable to tell
     /// allies from enemies) is explicitly NOT part of this slice.
@@ -45,12 +46,13 @@ namespace Magi.LedgeTCG.Tests.EditMode
             return s;
         }
 
+        /// v10: Dark 1 = one counter at Scale 0 (cards hit for printed Dark).
         private static LedgeCardId Place(
             LedgeGameState s, int cardId, int ownerIndex, LedgePosition pos,
-            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright)
+            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright, long dark = 1)
         {
             var id = new LedgeCardId(cardId);
-            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light));
+            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light, dark));
             return id;
         }
 
@@ -129,7 +131,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // even though the free move is now spent.
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos));
             Assert.IsTrue(s.GetCardState(attacker).Orientation.IsKneeling());
-            Assert.AreEqual(2, s.GetSpaceAt(bobPos).Energy.DarkCount, "Both Fights landed");
+            Assert.AreEqual(2, s.DarkCountAt(bobPos), "Both Fights landed");
 
             Assert.Throws<InvalidOperationException>(
                 () => LedgeRules.Apply(
@@ -138,7 +140,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
 
             Assert.IsTrue(s.GetCardState(attacker).Orientation.IsKneeling(),
                 "rejected move must not change orientation");
-            Assert.AreEqual(2, s.GetSpaceAt(bobPos).Energy.DarkCount,
+            Assert.AreEqual(2, s.DarkCountAt(bobPos),
                 "rejected move must not add energy");
         }
 
@@ -232,9 +234,11 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var s = Setup(out var alicePos, out _);
             var card = Place(s, 100, 0, alicePos);
 
+            // v9: Left is a real planar step now; Over (stacking) is still
+            // unimplemented, so it carries this test's intent.
             Assert.Throws<NotSupportedException>(
                 () => LedgeRules.Apply(
-                    s, new LedgeMoveCardAction(0, card, LedgeMoveDirection.Left)));
+                    s, new LedgeMoveCardAction(0, card, LedgeMoveDirection.Over)));
 
             Assert.DoesNotThrow(
                 () => LedgeRules.Apply(
@@ -355,14 +359,9 @@ namespace Magi.LedgeTCG.Tests.EditMode
         // ---- 5. Unimplemented directions fail loudly ----
 
         [Test]
-        public void Planar_and_stack_directions_throw_NotSupported()
+        public void Stack_directions_throw_NotSupported()
         {
-            foreach (var dir in new[]
-                     {
-                         LedgeMoveDirection.In, LedgeMoveDirection.Out,
-                         LedgeMoveDirection.Left, LedgeMoveDirection.Right,
-                         LedgeMoveDirection.Over, LedgeMoveDirection.Under,
-                     })
+            foreach (var dir in new[] { LedgeMoveDirection.Over, LedgeMoveDirection.Under })
             {
                 var s = Setup(out var alicePos, out _);
                 var card = Place(s, 100, 0, alicePos);
@@ -372,6 +371,30 @@ namespace Magi.LedgeTCG.Tests.EditMode
                     $"{dir} is not implemented yet and must not silently no-op");
                 Assert.AreEqual(
                     LedgeOrientation.FaceUpUpright, s.GetCardState(card).Orientation);
+                Assert.AreEqual(alicePos, s.GetCardState(card).Position);
+            }
+        }
+
+        [Test]
+        public void Planar_directions_without_a_destination_are_refused_and_move_nothing()
+        {
+            // v9: planar steps are implemented, but only as a named
+            // destination hex — the bare direction cannot pick one of six
+            // neighbours, so it is a refused action, not a NotSupported one.
+            foreach (var dir in new[]
+                     {
+                         LedgeMoveDirection.In, LedgeMoveDirection.Out,
+                         LedgeMoveDirection.Left, LedgeMoveDirection.Right,
+                     })
+            {
+                var s = Setup(out var alicePos, out _);
+                var card = Place(s, 100, 0, alicePos);
+
+                Assert.Throws<InvalidOperationException>(
+                    () => LedgeRules.Apply(s, new LedgeMoveCardAction(0, card, dir)));
+                Assert.AreEqual(alicePos, s.GetCardState(card).Position);
+                Assert.IsFalse(s.GetCardState(card).HasUsedFreeMove,
+                    "a refused step must not spend the allowance");
             }
         }
     }

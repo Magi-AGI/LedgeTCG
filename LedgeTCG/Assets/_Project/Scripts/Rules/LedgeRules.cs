@@ -149,20 +149,18 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"Target space ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is already occupied");
 
-            long light = 0, dark = 0;
-            if (state.TryGetCardStats(action.CardId, out var stats))
-            {
-                light = stats.Light;
-                dark = stats.Dark;
-            }
+            // v10: the registered stats carry the printed energy cost (card
+            // size, null when unknown) and range as well as Light/Dark.
+            var stats = state.TryGetCardStats(action.CardId, out var registered)
+                ? registered
+                : new LedgeCardStats(0, 0);
             var cardState = new LedgeCardState(
                 action.CardId,
                 player.Index,
                 LedgeOrientation.FaceDownUpright,
                 action.TargetPosition,
                 stackIndex: 0,
-                light,
-                dark);
+                stats);
             state.PlaceCard(cardState);
             player.Hand.Remove(action.CardId);
         }
@@ -178,25 +176,38 @@ namespace Magi.LedgeTCG
                 throw new InvalidOperationException(
                     $"Energy must be placed in the active player's zone {zone.Index}; target was zone {action.TargetPosition.ZoneId}");
 
-            var space = state.GetSpaceAt(action.TargetPosition);
-            if (!space.IsOccupied)
+            // v10 (CP025): energy goes ON THE CARD — the top card of the hex —
+            // because the card is the board-game space and carries its energy
+            // when it moves. An empty hex has no card to hold it.
+            if (!state.TryGetTopCard(action.TargetPosition, out var holder))
                 throw new InvalidOperationException(
                     $"Energy can only be placed on an occupied hex; target ({action.TargetPosition.ZoneId},{action.TargetPosition.SpaceId}) is empty");
 
             state.ConsumeEnergyBudget(action.Tone);
-            space.Energy.ResolveEntry(action.Tone, 1);
+            holder.Energy.ResolveEntry(action.Tone, 1);
 
             // No threshold resolution here, deliberately. CP003 Lake
             // decision #1: energy accumulates passively, and a major
             // state change requires a declared action carrying intent.
-            // Destruction now happens only under ApplyFight. The energy
-            // stays on the space until some declared intent spends it.
+            // Destruction happens only under ApplyFight.
         }
 
         /// Fight / Attack — the first declared-intent action (CP003
-        /// decisions #1 and #3). The acting card pays one Down, applies a
-        /// single dark counter to the target space, and only then may
-        /// threshold destruction resolve.
+        /// decisions #1 and #3). The acting card pays one Down, then the two
+        /// cards EXCHANGE blows (v10, CP025 — Lake's rulings):
+        ///
+        ///   * the defender always hits back, free (no Down), whatever its
+        ///     own range;
+        ///   * each hits with its printed Dark, in counters at the encounter
+        ///     scale, landing on the struck card's own energy;
+        ///   * the smaller printed ENERGY COST strikes first whoever
+        ///     initiated; a card destroyed by that first hit deals nothing;
+        ///   * equal or unknown cost: both strike together (PROVISIONAL);
+        ///   * a card whose Dark reaches its printed Light is destroyed.
+        ///
+        /// The exchange is LedgeFightResolution.Preview — the very function
+        /// the target indicators show — computed on this state and applied
+        /// here, so a preview and the Fight it predicts cannot disagree.
         ///
         /// Unlike MoveEnergy this crosses zones: the target may sit in
         /// any player's zone. That is the whole point — it is the only
@@ -227,31 +238,68 @@ namespace Magi.LedgeTCG
 
             // Validates the position itself (unknown zone / out-of-range
             // space) before anything else looks at it.
-            var space = state.GetSpaceAt(action.TargetPosition);
+            state.GetSpaceAt(action.TargetPosition);
 
             // CP023: target legality is decided SOLELY by matcher candidate
-            // membership. That single question carries range (CP021
-            // adjacency), the CP004 ally rule including mixed stacks, confused
-            // allegiance-blindness, neutral eligibility, self-exclusion and the
-            // occupied-space requirement — so those rules have exactly one
-            // definition instead of two that can drift apart.
+            // membership. That single question carries range (LedgeFightReach
+            // — v10: the attacker's range in formation rows from both
+            // relative fronts), the CP004 ally rule including mixed stacks,
+            // confused allegiance-blindness, neutral eligibility,
+            // self-exclusion and the occupied-space requirement — so those
+            // rules have exactly one definition instead of two that can drift
+            // apart.
             //
             // Ranking still orders candidates but never gates them: a
-            // Same-coloured enemy in range is a perfectly legal target.
+            // Same-coloured enemy in range — or one the attacker would not
+            // survive — is a perfectly legal target.
             //
             // This runs BEFORE any mutation, so a rejected Fight leaves the
-            // attacker's orientation, the target's energy and every card
+            // attacker's orientation, every card's energy and every card
             // untouched.
-            if (LedgeFightMatcher.TryExplainRejection(
-                    state, action.AttackerCardId, action.TargetPosition, out var rejection))
+            var candidates = LedgeFightMatcher.GetCandidates(state, action.AttackerCardId);
+            LedgeFightCandidate? chosen = null;
+            for (int i = 0; i < candidates.Count; i++)
+                if (candidates[i].Position == action.TargetPosition) { chosen = candidates[i]; break; }
+            if (chosen == null)
+            {
+                LedgeFightMatcher.TryExplainRejection(
+                    state, action.AttackerCardId, action.TargetPosition, out var rejection);
                 throw new InvalidOperationException(
                     $"Fight cannot target ({action.TargetPosition.ZoneId},"
                     + $"{action.TargetPosition.SpaceId}) from "
                     + $"({attacker.Position.ZoneId},{attacker.Position.SpaceId}): {rejection}");
+            }
+
+            // The card this Fight hits is the one the matcher ranked for that
+            // space (v10: damage lands on a CARD, which owns its energy).
+            // Same function, same state as every preview the player saw.
+            var outcome = LedgeFightResolution.Preview(
+                state, action.AttackerCardId, chosen.Value.BestOccupant);
 
             attacker.Down();
-            space.Energy.ResolveEntry(Tone.Dark, 1);
-            ResolveThresholdDestruction(state, space);
+            ApplyOutcome(state, attacker, outcome.AttackerEnergyAfter, outcome.AttackerDestroyed);
+            ApplyOutcome(state, state.GetCardState(outcome.DefenderId),
+                outcome.DefenderEnergyAfter, outcome.DefenderDestroyed);
+            state.RecordLastFight(outcome);
+        }
+
+        /// Writes one fighter's post-exchange counters and, when the exchange
+        /// destroyed it, queues it to its owner's discard (the queue drains at
+        /// the end of Apply). A destroyed card's counters go with it.
+        private static void ApplyOutcome(
+            LedgeGameState state, LedgeCardState card, TokenStack after, bool destroyed)
+        {
+            if (destroyed)
+            {
+                card.Energy.SetCount(Tone.Light, 0);
+                card.Energy.SetCount(Tone.Dark, 0);
+                card.Energy.BottomTone = null;
+                state.ResolutionQueue.Enqueue(new LedgeDestroyCardEvent(card.Id));
+                return;
+            }
+            card.Energy.SetCount(Tone.Light, after.LightCount);
+            card.Energy.SetCount(Tone.Dark, after.DarkCount);
+            card.Energy.BottomTone = after.BottomTone;
         }
 
         /// Free movement during Execution (CP007 Lake decision, bounded by
@@ -270,9 +318,14 @@ namespace Magi.LedgeTCG
         /// A voluntary MoveCard(Down) does consume it, so choosing to kneel
         /// forfeits the recovery for that turn.
         ///
-        /// Only the orientation directions (Up, Down) are implemented here.
-        /// The planar and stack directions throw NotSupportedException so an
-        /// unimplemented move cannot be mistaken for a legal one.
+        /// v9 (CP024): the PLANAR directions (In/Out/Left/Right) are a one-hex
+        /// step to an empty touching hex on the card's own board — legality is
+        /// LedgeMovement's, the allowance is this same single free move, so a
+        /// card that stepped cannot also stand up this turn and vice versa.
+        /// A step never changes orientation, so it neither pays nor needs
+        /// Fight's Down. The stack directions (Over/Under) still throw
+        /// NotSupportedException so an unimplemented move cannot be mistaken
+        /// for a legal one.
         ///
         /// Every check runs before any mutation, and the allowance is spent
         /// only after the move actually applies — so a rejected move leaves
@@ -317,10 +370,51 @@ namespace Magi.LedgeTCG
                     card.SpendFreeMove();
                     return;
 
+                case LedgeMoveDirection.In:
+                case LedgeMoveDirection.Out:
+                case LedgeMoveDirection.Left:
+                case LedgeMoveDirection.Right:
+                    ApplyStep(state, card, action);
+                    return;
+
                 default:
                     throw new NotSupportedException(
                         $"Movement direction {action.Direction} is not implemented yet");
             }
+        }
+
+        /// One planar step (v9). Every check runs before the single mutation,
+        /// in this order: the action names a hex, the hex exists, it is a legal
+        /// step for this card (LedgeMovement — own board, touching, empty),
+        /// the named direction matches where the hex really is, and the card
+        /// still holds its free move. Only then does the card move and the
+        /// allowance get spent, so a refused step changes nothing at all.
+        private static void ApplyStep(LedgeGameState state, LedgeCardState card, LedgeMoveCardAction action)
+        {
+            if (!action.Destination.HasValue)
+                throw new InvalidOperationException(
+                    $"Planar movement {action.Direction} needs a destination hex: a hex has six "
+                    + "neighbours and the four planar direction names cannot pick one on their own");
+
+            var destination = action.Destination.Value;
+            // Validates the position itself (unknown zone / out-of-range
+            // space) before anything else looks at it, as ApplyFight does.
+            state.GetSpaceAt(destination);
+
+            if (LedgeMovement.TryExplainStepRejection(state, action.CardId, destination, out var rejection))
+                throw new InvalidOperationException(
+                    $"Card {action.CardId} cannot step from ({card.Position.ZoneId},{card.Position.SpaceId}) "
+                    + $"to ({destination.ZoneId},{destination.SpaceId}): {rejection}");
+
+            if (!LedgeMovement.TryClassify(state, card.Position, destination, out var actual)
+                || actual != action.Direction)
+                throw new InvalidOperationException(
+                    $"The step to ({destination.ZoneId},{destination.SpaceId}) is {actual}, "
+                    + $"not {action.Direction}");
+
+            RequireFreeMove(card, action.CardId);
+            state.MoveCard(action.CardId, destination);
+            card.SpendFreeMove();
         }
 
         private static void RequireFreeMove(LedgeCardState card, LedgeCardId id)
@@ -336,53 +430,10 @@ namespace Magi.LedgeTCG
         // Fight now reaches it through matcher candidate membership rather
         // than asking directly.
 
-        /// Physical-mode destruction. Called only from a declared-intent
-        /// action (currently ApplyFight) — never from passive energy
-        /// placement, per CP003 Lake decision #1.
-        ///
-        /// Every card whose Light threshold is at-or-below the space's
-        /// current dark MAGNITUDE is enqueued for destruction to its
-        /// owner's discard. Magnitude is the counter count scaled by
-        /// 10^EncounterScale (CP003 decision #4), so at Scale 3 a single
-        /// dark counter carries 1000 and satisfies a printed 1K
-        /// threshold. At the default Scale 0 a counter is worth 1 and
-        /// this reduces to the original raw-count comparison.
-        ///
-        /// Snapshot the space's card ids from the
-        /// pre-destruction stack because drain-time removal rewrites it.
-        /// When at least one card breaches, the space's energy clears
-        /// in a single reset event (not gradual). Actual RemoveCard +
-        /// Discard mutations run when LedgeRules.Apply drains the queue.
-        private static void ResolveThresholdDestruction(LedgeGameState state, LedgeHexSpace space)
-        {
-            if (space.Cards.IsEmpty) return;
-            int darkCount = space.Energy.DarkCount;
-            if (darkCount <= 0) return;
-            long darkMagnitude = LedgeEncounterScale.Magnitude(darkCount, state.EncounterScale);
-
-            List<LedgeCardId> destroyed = null;
-            for (int i = 0; i < space.Cards.Count; i++)
-            {
-                var id = space.Cards[i];
-                if (!state.TryGetCardState(id, out var cs)) continue;
-                if (cs.Light <= 0) continue;
-                if (darkMagnitude < cs.Light) continue;
-                if (!CanBeDestroyed(cs, state)) continue;
-                (destroyed ??= new List<LedgeCardId>()).Add(id);
-            }
-            if (destroyed == null) return;
-
-            foreach (var id in destroyed)
-                state.ResolutionQueue.Enqueue(new LedgeDestroyCardEvent(id));
-            space.Energy.SetCount(Tone.Light, 0);
-            space.Energy.SetCount(Tone.Dark, 0);
-            space.Energy.BottomTone = null;
-        }
-
-        /// Destructibility hook. V1 is open — every card is destructible.
-        /// Future keywords (Indestructible, Fortitude, …) plug in here
-        /// without reshaping the breach flow.
-        private static bool CanBeDestroyed(LedgeCardState card, LedgeGameState state) => true;
+        // v10: the old space-wide ResolveThresholdDestruction is gone. Energy
+        // belongs to cards, and destruction is decided per card inside the
+        // exchange (LedgeFightResolution, which also owns the
+        // CanBeDestroyed hook), then applied by ApplyOutcome above.
 
         /// Last-player-standing win check. A player is alive while
         /// their core card is reachable — on the grid, in hand, or in

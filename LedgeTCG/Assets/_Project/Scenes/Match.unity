@@ -178,7 +178,7 @@ Camera:
     height: 1
   near clip plane: 0.3
   far clip plane: 1000
-  field of view: 60
+  field of view: 40
   orthographic: 0
   orthographic size: 5
   m_Depth: -1
@@ -204,8 +204,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 829924638}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.5, y: 0, z: 0, w: 0.8660254}
-  m_LocalPosition: {x: 1.5, y: 6, z: 2.5}
+  m_LocalRotation: {x: 0.53729963, y: 0, z: 0, w: 0.8433914}
+  m_LocalPosition: {x: 6.7, y: 16.5, z: -2.5}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -221,6 +221,8 @@ GameObject:
   m_Component:
   - component: {fileID: 978128712}
   - component: {fileID: 978128711}
+  - component: {fileID: 978128713}
+  - component: {fileID: 978128714}
   m_Layer: 0
   m_Name: LedgeMatchController
   m_TagString: Untagged
@@ -244,8 +246,9 @@ MonoBehaviour:
   CardThickness: 0.03
   ZoneGap: 0.5
   MoveDuration: 0.25
-  StarterCards: []
-  EnableDevInput: 1
+  CoreCards: []
+  Scenario: {fileID: 0}
+  EnableInput: 1
 --- !u!4 &978128712
 Transform:
   m_ObjectHideFlags: 0
@@ -261,6 +264,35 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &978128713
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 978128710}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9645b87d4acdcab42b34f52346942e9a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Magi.LedgeTCG::Magi.LedgeTCG.Demo.LedgeFightDemo
+  EnableDemo: 1
+  ShowHud: 1
+  ShowHelp: 0
+--- !u!114 &978128714
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 978128710}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f3d4f3da3e66d3642aa8285146ffdd76, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Magi.LedgeTCG::Magi.LedgeTCG.Demo.LedgeMouseDemo
+  EnableMouse: 1
+  ShowOverlay: 1
 --- !u!1 &1891272837
 GameObject:
   m_ObjectHideFlags: 0

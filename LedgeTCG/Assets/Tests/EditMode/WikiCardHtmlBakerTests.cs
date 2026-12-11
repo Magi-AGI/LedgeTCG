@@ -275,7 +275,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 card.dark = 2000;
                 card.colors.Clear();
 
-                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1"),
+                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1", null),
                     "an asset imported before CP018 must refetch once to backfill colours");
             }
             finally { Object.DestroyImmediate(card); }
@@ -293,25 +293,52 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 card.dark = 2000;
                 card.colors = null;
 
-                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1"));
+                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1", null));
             }
             finally { Object.DestroyImmediate(card); }
         }
 
+        // CONTRACT CORRECTION 2026-10-30 — before/after
+        // BEFORE: asserted NeedsRenderedFetch == false (no rendered READ for a populated card).
+        //         Was: NeedsRenderedFetch_is_false_when_fully_populated.
+        // AFTER:  asserts the rendered READ happens AND the write is suppressed (Unchanged).
+        // WHY:    the provider exposes no dependency revision and the parent raw payload is a
+        //         byte-identical template, so a parent-keyed gate cannot see a child edit —
+        //         measured REFUTED in scenarios s3/s4/s5 (renderedFetches=0) while these tests were
+        //         green. The cost guarantee is "unchanged ⇒ no WRITE", never "no READ".
+        // NOT WEAKENED: the write-suppression assertion is strictly stronger than the gate
+        //         assertion it replaces; zero-write and freshness coverage both increase.
         [Test]
-        public void NeedsRenderedFetch_is_false_when_fully_populated()
+        public void NeedsRenderedFetch_is_true_when_fully_populated_but_reread_writes_nothing()
         {
-            var card = ScriptableObject.CreateInstance<LedgeCard>();
+            // SYNTHETIC FIXTURE — hand-authored, not captured provider data
+            const string html =
+                "<!-- SYNTHETIC FIXTURE — hand-authored, not captured provider data -->" +
+                "<div class=\"lg-card\"><div class=\"lg-card-bottombar\">" +
+                "<span class=\"lg-card-dark\"><div class=\"card-slot\">3K</div></span>" +
+                "<span class=\"lg-card-colorinfo\">Dau</span>" +
+                "<span class=\"lg-card-light\"><div class=\"card-slot\">2K</div></span>" +
+                "</div></div>";
+            var detail = new CardDetail
+            {
+                Name = "Games+The Ledge+Ledge Card Game+Card+Baker", UpdatedAt = "h1", Content = "raw",
+            };
+            // Fully populated exactly as a previous import of `html` left it.
+            var card = WikiImporter.BuildNewCard(detail, null, WikiImporter.ParseRendered(html));
             try
             {
-                card.wikiHash = "h1";
-                card.bakedHtml = "<div/>";
-                card.light = 2000;
-                card.dark = 3000;
-                card.colors.Clear();
-                card.colors.Add(LedgeColor.Dau);
+                Assert.AreEqual(2000, card.light);
+                Assert.AreEqual(3000, card.dark);
+                CollectionAssert.AreEqual(new[] { LedgeColor.Dau }, card.colors.ToArray());
 
-                Assert.IsFalse(WikiImporter.NeedsRenderedFetch(card, "h1"));
+                Assert.IsTrue(WikiImporter.NeedsRenderedFetch(card, "h1", null),
+                    "a populated card is still rendered-READ");
+                int backfilled = 0;
+                Assert.AreEqual(
+                    WikiImporter.UpsertOutcome.Unchanged,
+                    WikiImporter.ApplyCardUpdate(
+                        card, detail, null, WikiImporter.ParseRendered(html), ref backfilled),
+                    "re-reading an unchanged payload must write nothing");
             }
             finally { Object.DestroyImmediate(card); }
         }

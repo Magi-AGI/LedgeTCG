@@ -10,7 +10,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var space = new LedgeHexSpace(id: 0, column: 0, row: 0);
             Assert.IsFalse(space.IsOccupied);
             Assert.IsTrue(space.Cards.IsEmpty);
-            Assert.IsTrue(space.Energy.IsEmpty);
+            // v10: a hex holds no energy of its own — cards carry it.
         }
 
         [Test]

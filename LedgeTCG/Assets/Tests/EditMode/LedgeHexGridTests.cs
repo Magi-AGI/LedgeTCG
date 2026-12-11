@@ -39,7 +39,6 @@ namespace Magi.LedgeTCG.Tests.EditMode
             {
                 Assert.IsTrue(ids.Add(s.Id), $"duplicate id {s.Id}");
                 Assert.IsTrue(s.Cards.IsEmpty);
-                Assert.IsTrue(s.Energy.IsEmpty);
             }
             Assert.AreEqual(9, ids.Count);
         }

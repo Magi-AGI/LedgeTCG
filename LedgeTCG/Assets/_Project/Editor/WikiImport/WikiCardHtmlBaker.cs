@@ -38,26 +38,199 @@ namespace Magi.LedgeTCG.Editor.WikiImport
         public static bool TryParsePrintedThresholds(
             string renderedHtml, out long light, out long dark)
         {
+            return TryParsePrintedThresholds(renderedHtml, out light, out dark, out _);
+        }
+
+        /// State-reporting form. Distinguishes the source conditions the
+        /// bool overload collapses into `false`:
+        ///
+        ///   SourceAbsent — every threshold child slot present under either
+        ///       schema name is a Decko placeholder (`unknown-view`), because
+        ///       the child cards were never authored. Verified against
+        ///       captured cards 15575 / 15583 / 15592.
+        ///   ParseFailed — a slot was found under either name but its text is
+        ///       not a readable value (schema/template drift), OR no threshold
+        ///       slot exists at all (unreadable document). Must surface,
+        ///       never silently 0.
+        ///   Parsed — both thresholds read; the value may legitimately be 0.
+        ///
+        /// Child slots are resolved by schema name, current (v4) name first
+        /// and then the legacy alias — `light_value` then `light`,
+        /// `dark_value` then `dark` — so a placeholder under one generation
+        /// cannot hide an authored value under the other. A name with no
+        /// slot element at all cannot contradict a placeholder, so the
+        /// captured v4-only pages still resolve SourceAbsent.
+        ///
+        /// Returns true only for Parsed, so existing callers are unaffected.
+        public static bool TryParsePrintedThresholds(
+            string renderedHtml, out long light, out long dark,
+            out WikiThresholdState state)
+        {
             light = 0;
             dark = 0;
+            state = WikiThresholdState.Unknown;
+            // Nothing was read at all: no statement about the source.
             if (string.IsNullOrEmpty(renderedHtml)) return false;
 
             var parser = new HtmlParser();
             var doc = parser.ParseDocument(
                 "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
             var card = doc.QuerySelector(".lg-card");
-            if (card == null) return false;
 
-            bool okLight = TryReadThreshold(card, ".lg-card-light", out light);
-            bool okDark  = TryReadThreshold(card, ".lg-card-dark",  out dark);
-            return okLight && okDark;
+            var lightSide = ReadThresholdSide(card, ".lg-card-light", LightSlotNames, out var lv);
+            var darkSide  = ReadThresholdSide(card, ".lg-card-dark",  DarkSlotNames,  out var dv);
+
+            if (lightSide == ThresholdSide.Value && darkSide == ThresholdSide.Value)
+            {
+                light = lv;
+                dark = dv;
+                state = WikiThresholdState.Parsed;
+                return true;
+            }
+            if (lightSide == ThresholdSide.Absent && darkSide == ThresholdSide.Absent)
+            {
+                // The source says "no threshold authored". That is a definite
+                // answer: 0/0 is authoritative and must not be re-fetched.
+                state = WikiThresholdState.SourceAbsent;
+                return false;
+            }
+
+            // An unreadable value, only one side absent, or no slot at all —
+            // a real extraction failure, reported as such.
+            state = WikiThresholdState.ParseFailed;
+            return false;
         }
 
-        private static bool TryReadThreshold(IElement card, string selector, out long value)
+        /// v10 (CP025): the card's printed ENERGY COST — its SIZE — read out
+        /// of the rendered card's `.lg-card-cost` slot (`+energy_cost`, legacy
+        /// `+basecost`) with exactly the same slot rules as the thresholds:
+        ///
+        ///   Parsed       — the slot held a readable K/M/B value ("2K" -> 2000).
+        ///   SourceAbsent — the slot is the wiki's "not authored" placeholder.
+        ///   ParseFailed  — a slot exists but its text is not a value, or the
+        ///                  card has no cost slot at all.
+        ///   Unknown      — nothing was read (empty input).
+        ///
+        /// Returns true only for Parsed. A cost that is not Parsed is NEVER
+        /// reported as 0: Lake's sequencing rule lets the smaller card strike
+        /// first, so a silent 0 would hand a card with no readable cost a free
+        /// first strike. Callers must treat anything but Parsed as "unknown".
+        ///
+        /// Works on a rendered wiki payload and equally on an already-imported
+        /// card's `bakedHtml`, because the bake keeps the cost slot intact.
+        public static bool TryParsePrintedEnergyCost(
+            string renderedHtml, out long cost, out WikiThresholdState state)
+        {
+            cost = 0;
+            state = WikiThresholdState.Unknown;
+            if (string.IsNullOrEmpty(renderedHtml)) return false;
+
+            var parser = new HtmlParser();
+            var doc = parser.ParseDocument(
+                "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
+            var card = doc.QuerySelector(".lg-card");
+
+            switch (ReadThresholdSide(card, ".lg-card-cost", CostSlotNames, out var value))
+            {
+                case ThresholdSide.Value:
+                    cost = value;
+                    state = WikiThresholdState.Parsed;
+                    return true;
+                case ThresholdSide.Absent:
+                    state = WikiThresholdState.SourceAbsent;
+                    return false;
+                default:
+                    state = WikiThresholdState.ParseFailed;
+                    return false;
+            }
+        }
+
+        /// Threshold child-card names in resolution order: current (v4)
+        /// schema first, then the legacy alias. v10: the cost pair
+        /// (`energy_cost` / `basecost`) now has its own list and parse state
+        /// (TryParsePrintedEnergyCost); the rules-text bake still reads the
+        /// cost text from `.lg-card-cost` as before.
+        private static readonly string[] LightSlotNames = { "light_value", "light" };
+        private static readonly string[] DarkSlotNames  = { "dark_value",  "dark"  };
+        private static readonly string[] CostSlotNames  = { "energy_cost", "basecost" };
+
+        private enum ThresholdSide { Value, Absent, Failed, Missing }
+
+        private static ThresholdSide ReadThresholdSide(
+            IElement card, string containerSelector, string[] slotNames, out long value)
         {
             value = 0;
-            var el = card.QuerySelector(selector);
-            var txt = el?.TextContent.Trim();
+            if (card == null) return ThresholdSide.Missing;
+            var container = card.QuerySelector(containerSelector);
+
+            // 1. Decko child slots by schema name. The first AUTHORED slot
+            //    decides, and unreadable text there is a failure, never 0.
+            bool sawPlaceholder = false;
+            foreach (var name in slotNames)
+            {
+                var slot = FindNamedSlot(container ?? card, name);
+                if (slot == null) continue;
+                if (IsUnauthoredSlot(slot)) { sawPlaceholder = true; continue; }
+                return TryReadThresholdText(slot, out value)
+                    ? ThresholdSide.Value : ThresholdSide.Failed;
+            }
+            if (sawPlaceholder) return ThresholdSide.Absent;
+
+            // 2. No named slot under either name: the value is inline in the
+            //    container (unnamed .card-slot, or plain text).
+            if (container == null) return ThresholdSide.Missing;
+            if (IsUnauthoredSlot(container)) return ThresholdSide.Absent;
+            return TryReadThresholdText(container, out value)
+                ? ThresholdSide.Value : ThresholdSide.Failed;
+        }
+
+        /// A Decko .card-slot whose right-hand name is `name`, identified by
+        /// Decko's structural `RIGHT-<name>` class or the leaf of its
+        /// data-card-name. Searched inside the threshold container when it
+        /// exists; otherwise card-wide, skipping rules text, where a nested
+        /// reference to some other card could share the right-hand name.
+        private static IElement FindNamedSlot(IElement scope, string name)
+        {
+            foreach (var el in scope.QuerySelectorAll(".card-slot"))
+            {
+                if (IsInsideRules(el)) continue;
+                if (el.ClassList.Contains("RIGHT-" + name)) return el;
+                var cardName = el.GetAttribute("data-card-name");
+                if (string.IsNullOrEmpty(cardName)) continue;
+                var leaf = cardName.Substring(cardName.LastIndexOf('+') + 1).Trim().Replace(' ', '_');
+                if (string.Equals(leaf, name, StringComparison.OrdinalIgnoreCase)) return el;
+            }
+            return null;
+        }
+
+        private static bool IsInsideRules(IElement el)
+        {
+            for (var p = el.ParentElement; p != null; p = p.ParentElement)
+                if (p.ClassList.Contains("lg-card-rules")) return true;
+            return false;
+        }
+
+        /// True when the element is, or contains, the wiki's "this card does
+        /// not exist yet" placeholder rather than a value. Detected
+        /// structurally (the `unknown-view` / `unknown-link` classes and the
+        /// `new_in_modal` create link Decko emits) rather than by matching the
+        /// visible "add_box" glyph text, so a value that merely contains odd
+        /// text is not mistaken for an absent child.
+        private static bool IsUnauthoredSlot(IElement slot)
+        {
+            if (slot == null) return false;
+            if (slot.ClassList.Contains("unknown-view")) return true;
+            if (slot.ClassList.Contains("unknown-link")) return true;
+            if (slot.QuerySelector(".unknown-view") != null) return true;
+            if (slot.QuerySelector(".unknown-link") != null) return true;
+            if (slot.QuerySelector("a[href*='/new_in_modal']") != null) return true;
+            return false;
+        }
+
+        private static bool TryReadThresholdText(IElement el, out long value)
+        {
+            value = 0;
+            var txt = el.TextContent.Trim();
             if (string.IsNullOrEmpty(txt)) return false;
             var parsed = LedgeCardHtmlBaker.ParseValueSuffix(txt);
             if (!parsed.HasValue || parsed.Value < 0) return false;
@@ -200,8 +373,49 @@ namespace Magi.LedgeTCG.Editor.WikiImport
 
             foreach (var s in doc.QuerySelectorAll("script").ToArray())
                 s.Remove();
+            // Per-render Decko noise (see CanonicalizeRenderedSemantic). Left in,
+            // the persisted bakedHtml would differ on every request and dirty
+            // every card on every import, defeating write suppression.
+            RemoveSlotIds(doc);
 
             return doc.Body.InnerHtml;
+        }
+
+        /// The rendered payload reduced to the parts that carry card SEMANTICS, so a
+        /// hash over it is a change signal and not a per-request noise detector.
+        ///
+        /// Removes EXACTLY these, each documented as provider-ephemeral:
+        ///   - `data-slot-id` attributes: Decko emits a fresh random slot id per
+        ///     RENDER, not per edit. Measured in captured pages (12 distinct values
+        ///     per card). Nothing in this importer, the baker, or the runtime reads
+        ///     the attribute (verified: zero references in *.cs / *.css), so it carries
+        ///     no semantics and would otherwise make every hash differ every request.
+        ///   - <script> elements: already stripped by BakeCardHtml, so they can never
+        ///     reach a persisted field; stripping them here keeps the hash aligned with
+        ///     what is actually persisted.
+        /// NOTHING ELSE IS TOUCHED. No trimming, no attribute allow-listing, no
+        /// class filtering — an unknown attribute may well be semantic, so it stays in
+        /// the hash and a change to it is reported as a change.
+        /// Throws on null/empty input, same as BakeCardHtml: an absent payload must be
+        /// refused, never hashed as if it were a valid empty card.
+        public static string CanonicalizeRenderedSemantic(string renderedHtml)
+        {
+            if (string.IsNullOrEmpty(renderedHtml))
+                throw new ArgumentException("Rendered card HTML is empty.", nameof(renderedHtml));
+
+            var parser = new HtmlParser();
+            var doc = parser.ParseDocument(
+                "<!DOCTYPE html><html><body>" + renderedHtml + "</body></html>");
+            RemoveSlotIds(doc);
+            foreach (var s in doc.QuerySelectorAll("script").ToArray())
+                s.Remove();
+            return doc.Body.InnerHtml;
+        }
+
+        private static void RemoveSlotIds(IDocument doc)
+        {
+            foreach (var el in doc.QuerySelectorAll("[data-slot-id]").ToArray())
+                el.RemoveAttribute("data-slot-id");
         }
 
         private static IEnumerable<string> ExtractDeclaredColors(IElement card)

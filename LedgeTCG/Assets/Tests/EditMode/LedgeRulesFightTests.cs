@@ -37,12 +37,15 @@ namespace Magi.LedgeTCG.Tests.EditMode
             return s;
         }
 
+        /// v10: a Fight hits for the card's printed Dark, so cards default to
+        /// Dark 1 — exactly one counter at Scale 0, the single-counter Fight
+        /// these tests were written around. Scale-3 tests pass Dark 1000.
         private static LedgeCardId Place(
             LedgeGameState s, int cardId, int ownerIndex, LedgePosition pos,
-            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright)
+            long light = 0, LedgeOrientation o = LedgeOrientation.FaceUpUpright, long dark = 1)
         {
             var id = new LedgeCardId(cardId);
-            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light));
+            s.PlaceCard(new LedgeCardState(id, ownerIndex, o, pos, stackIndex: 0, light, dark));
             return id;
         }
 
@@ -81,7 +84,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             var backRow = Place(s, 101, 0, new LedgePosition(0, 1));
             Assert.Throws<InvalidOperationException>(
                 () => LedgeRules.Apply(s, new LedgeFightAction(0, backRow, bobPos)),
-                "a back-row card has no cross-zone reach at all");
+                "v10: a card two rows behind its own relative front has no cross-zone reach at range 1");
         }
 
         [Test]
@@ -94,7 +97,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(200)));
-            Assert.AreEqual(1, s.GetSpaceAt(bobPos).Energy.DarkCount);
+            Assert.AreEqual(1, s.DarkCountAt(bobPos));
         }
 
         [Test]
@@ -262,7 +265,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // single Fight kills it.
             var s = Setup(out var alicePos, out var bobPos);
             s.SetEncounterScale(3);
-            var attacker = Place(s, 100, 0, alicePos);
+            var attacker = Place(s, 100, 0, alicePos, dark: 1000);   // one counter at Scale 3
             Place(s, 200, 1, bobPos, light: 1000);
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos));
@@ -277,13 +280,13 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // Wild Grove / Ashfang Brute print 2K Light.
             var s = Setup(out var alicePos, out var bobPos);
             s.SetEncounterScale(3);
-            var attacker = Place(s, 100, 0, alicePos);
+            var attacker = Place(s, 100, 0, alicePos, dark: 1000);   // one counter at Scale 3
             Place(s, 200, 1, bobPos, light: 2000);
 
             LedgeRules.Apply(s, new LedgeFightAction(0, attacker, bobPos));
 
             Assert.IsTrue(s.CardStates.ContainsKey(new LedgeCardId(200)));
-            Assert.AreEqual(1, s.GetSpaceAt(bobPos).Energy.DarkCount);
+            Assert.AreEqual(1, s.DarkCountAt(bobPos));
         }
 
         [Test]

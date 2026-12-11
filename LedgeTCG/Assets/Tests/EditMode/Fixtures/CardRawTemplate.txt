@@ -1,0 +1,317 @@
+<style>
+.lg-card { width:350px; height:490px; border-radius:12px; overflow:hidden;
+  font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif;
+  position:relative; box-shadow:0 2px 8px rgba(0,0,0,0.3);
+  border:3px solid #555; background:#f0ede8; margin:10px auto; }
+.lg-card-namebar { position:absolute; top:0; left:0; right:0; height:36px;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:0 12px; background-color:#555; z-index:3; }
+.lg-card-name { font-weight:bold; font-size:15px; color:#fff; flex:1;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  text-shadow:0 1px 2px rgba(0,0,0,0.4); }
+.lg-card-cost { font-weight:bold; font-size:14px; color:#fff; margin-left:8px;
+  white-space:nowrap; letter-spacing:1px; text-shadow:0 1px 2px rgba(0,0,0,0.4); }
+.lg-card-artbox { position:absolute; top:36px; left:0; right:0; height:260px;
+  overflow:hidden; background:#E1E1E1; z-index:0; }
+.lg-card-artbox img { width:100%; height:100%; object-fit:cover; }
+.lg-card-textbg { position:absolute; top:315px; left:0; right:0; bottom:42px; z-index:0; }
+.lg-card-overlay { position:absolute; top:285px; left:0; right:0; height:36px;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:20px 12px; z-index:1; }
+.lg-card-flavor { font-style:italic; color:#fff; font-size:11px; flex:1;
+  line-height:1; margin:0; padding:0; }
+.lg-card-flavor p, .lg-card-flavor div, .lg-card-flavor span { margin:0; padding:0; }
+.lg-card-rarity { font-size:10px; font-weight:bold; text-transform:uppercase;
+  margin-left:8px; letter-spacing:0.5px; white-space:nowrap; }
+.lg-card-textbox { position:absolute; top:315px; left:0; right:0; bottom:42px;
+  padding:6px 12px; overflow-y:auto; font-size:12px; line-height:1.4;
+  background:transparent; display:flex; flex-direction:column; justify-content:flex-end; z-index:2; }
+.lg-card-rules { color:#111; }
+.lg-card-rules p { margin:0 0 4px 0; }
+.lg-card-bottombar { position:absolute; bottom:14px; left:0; right:0; height:28px;
+  display:flex; justify-content:space-between; align-items:center;
+  padding:0 10px; background-color:#555; z-index:3; }
+.lg-card-dark { background:#222; color:#fff; font-weight:bold; font-size:13px;
+  padding:1px 8px; border-radius:4px; min-width:30px; text-align:center; }
+.lg-card-light { background:#fff; color:#111; font-weight:bold; font-size:13px;
+  padding:1px 8px; border-radius:4px; min-width:30px; text-align:center; border:1px solid #ccc; }
+.lg-card-dark:empty, .lg-card-light:empty { display:none; }
+.lg-card-colorinfo { font-size:11px; font-weight:bold; color:rgba(255,255,255,0.9);
+  text-transform:uppercase; letter-spacing:0.5px; }
+.lg-card-colorinfo .card-list { display:none; }
+.lg-card-credits { position:absolute; bottom:0; left:0; right:0; height:14px;
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:8px; color:#fff; padding:0 12px; z-index:4;
+  border-radius:0 0 9px 9px; overflow:hidden; }
+.lg-card-credits * { margin:0; padding:0; line-height:14px; }
+.lg-card-data { display:none; }
+.lg-card-color-warn { margin:4px auto; max-width:350px; padding:4px 8px;
+  background:#fff3cd; border:1px solid #ffc107; border-radius:4px;
+  font-size:11px; color:#856404; text-align:center; }
+.lg-card-tags { margin:6px auto; max-width:350px; }
+.lg-card-tag { display:inline-block; background:#e8e4df; border:1px solid #ccc;
+  border-radius:10px; padding:1px 8px; margin:2px; font-size:11px;
+  color:#555; text-decoration:none; }
+.lg-card-tag:hover { background:#ddd; color:#333; text-decoration:underline; }
+
+.lg-card-rules a, .lg-card-rules a:visited { color:#111; }
+.lg-card-rules a:hover { color:#333; text-decoration:underline; }
+.lg-card-bottombar a, .lg-card-bottombar a:visited,
+.lg-card-credits a, .lg-card-credits a:visited { color:#fff; text-decoration:none; }
+.lg-card-bottombar a:hover, .lg-card-credits a:hover { text-decoration:underline; }
+
+.lg-card-overlay a, .lg-card-overlay a:visited { color:#fff; text-decoration:none; }
+.lg-card-overlay a:hover { text-decoration:underline; }
+</style>
+<div class="lg-card">
+  <div class="lg-card-namebar">
+    <span class="lg-card-name">{{_right|name}}</span>
+    <span class="lg-card-cost">{{+energy_cost|content}}</span>
+  </div>
+  <div class="lg-card-artbox">{{+image|content;size:large}}</div>
+  <div class="lg-card-textbg"></div>
+  <div class="lg-card-overlay">
+    <span class="lg-card-flavor">{{+flavor_text|content}}</span>
+    <span class="lg-card-rarity">{{+rarity|content}}</span>
+  </div>
+  <div class="lg-card-textbox">
+    <div class="lg-card-rules">{{+rule_text|content}}</div>
+  </div>
+  <div class="lg-card-bottombar">
+    <span class="lg-card-dark">{{+dark_value|content}}</span>
+    <span class="lg-card-colorinfo">{{+card_color|core|name}}</span>
+    <span class="lg-card-light">{{+light_value|content}}</span>
+  </div>
+  <div class="lg-card-credits">
+    <span>{{+illustrator|content}}</span>
+    <span>{{+designer|content}}</span>
+  </div>
+  <div class="lg-card-data">
+    <span class="lg-card-energy-tone">{{+energy_tone|content}}</span>
+  </div>
+</div>
+<div class="lg-card-warn-container"></div>
+<div class="lg-card-tags-container">{{+tags|content|name}}</div>
+<script>
+(function(){
+  var card=document.querySelector('.lg-card');
+  if(!card) return;
+
+  function parseVal(str){var s=(str||'').replace(/\s/g,'');var m=s.match(/^(\d+(?:\.\d+)?)\s*([KkMmBbTt]?)$/);if(!m) return NaN;var n=parseFloat(m[1]),sfx=m[2].toUpperCase();if(sfx==='K') n*=1e3;if(sfx==='M') n*=1e6;if(sfx==='B') n*=1e9;if(sfx==='T') n*=1e12;return n;}
+  function renderNotation(n){if(n>=1e12) return (n/1e12)+'T';if(n>=1e9) return (n/1e9)+'B';if(n>=1e6) return (n/1e6)+'M';if(n>=1e3) return (n/1e3)+'K';return n.toString();}
+
+  var colorRGB={rha:[192,64,64],dau:[192,64,128],wim:[192,64,192],pfi:[128,64,192],quae:[64,64,192],vei:[64,128,192],ela:[64,192,192],biz:[64,192,128],yun:[64,192,64],jutu:[128,192,64],glei:[192,192,64],sace:[192,128,64],ohm:[128,128,128],wry:[180,170,140]};
+  var order=['rha','dau','wim','pfi','quae','vei','ela','biz','yun','jutu','glei','sace','ohm','wry'];
+  var chromatic=order.filter(function(n){return n!=='ohm'&&n!=='wry';});
+
+  /* Pre-blend a color with the card background (#f0ede8) at a given alpha.
+     Useful if rgba() causes compositing issues — use solid rgb() instead.
+     Example: blendWithBg(colorRGB.dau, 0.24) => pastel pink solid color
+  var bg=[240,237,232];
+  function blendWithBg(c,a){
+    return [Math.round(c[0]*a+bg[0]*(1-a)),Math.round(c[1]*a+bg[1]*(1-a)),Math.round(c[2]*a+bg[2]*(1-a))];
+  } */
+
+  function midpointColor(cols){
+    if(cols.length===1) return colorRGB[cols[0]].slice();
+    var t=0.5,pos=t*(cols.length-1),lo=Math.floor(pos),hi=Math.ceil(pos);
+    if(lo===hi) return colorRGB[cols[lo]].slice();
+    var f=pos-lo,cL=colorRGB[cols[lo]],cH=colorRGB[cols[hi]];
+    return [Math.round(cL[0]+(cH[0]-cL[0])*f),Math.round(cL[1]+(cH[1]-cL[1])*f),Math.round(cL[2]+(cH[2]-cL[2])*f)];
+  }
+
+  var info=card.querySelector('.lg-card-colorinfo');
+  if(!info) return;
+
+  var names=[];
+  var items=info.querySelectorAll('.pointer-item');
+  if(items.length>0){for(var i=0;i<items.length;i++){var n=items[i].textContent.trim().toLowerCase();if(colorRGB[n]) names.push(n);}}
+  else{var txt=info.textContent.trim().toLowerCase();names=txt.split(/[\s,]+/).filter(function(n){return colorRGB[n];});}
+  names.sort(function(a,b){return order.indexOf(a)-order.indexOf(b);});
+  if(names.length===0) names=['ohm'];
+
+  var hasWry=names.indexOf('wry')!==-1;
+  var hasOhm=names.indexOf('ohm')!==-1;
+  var gradColors=hasWry?chromatic:names.slice();
+
+  var warning='';
+  if(!hasWry){
+    var nonOhm=names.filter(function(n){return n!=='ohm';});
+    if(nonOhm.length>4) warning='More than 4 chromatic colors selected';
+    if(hasOhm && nonOhm.length>1) warning='Ohm should only pair with a single color';
+  }
+  if(hasOhm && hasWry) warning='Ohm and Wry should not be combined';
+
+  /* Build main gradient */
+  var grad;
+  if(gradColors.length===1){
+    var c=colorRGB[gradColors[0]];
+    grad='linear-gradient(135deg,rgb('+c+'),rgb('+(c.map(function(v){return Math.max(0,v-32)}))+'))';
+  } else {
+    var stops=gradColors.map(function(n,i){return 'rgb('+colorRGB[n]+') '+Math.round(i/(gradColors.length-1)*100)+'%';});
+    grad='linear-gradient(135deg,'+stops.join(',')+')';
+  }
+
+  info.innerHTML='';
+names.forEach(function(n,i){
+  if(i>0){var sep=document.createTextNode(', ');info.appendChild(sep);}
+  var a=document.createElement('a');
+  a.href='/Games+The_Ledge+Ledge_Card_Game+Color+'+n.charAt(0).toUpperCase()+n.slice(1);
+  a.textContent=n.toUpperCase();
+  a.style.color='rgba(255,255,255,0.9)';
+  a.style.textDecoration='none';
+  info.appendChild(a);
+});
+
+  /* Apply gradient to name bar and bottom bar */
+  var nb=card.querySelector('.lg-card-namebar'),bb=card.querySelector('.lg-card-bottombar');
+  if(nb) nb.style.background=grad;
+  if(bb) bb.style.background=grad;
+
+  /* Credits bar uses midpoint color (matches flavor overlay) */
+  var mid=midpointColor(gradColors);
+  var cr=card.querySelector('.lg-card-credits');
+  if(cr) cr.style.background='rgb('+avgDark+')';
+
+  /* Border */
+  var avg=[0,0,0];
+  gradColors.forEach(function(n){var c=colorRGB[n];avg[0]+=c[0];avg[1]+=c[1];avg[2]+=c[2];});
+  var avgDark=avg.map(function(v){return Math.round(Math.max(0,v/gradColors.length*0.7));});
+  card.style.borderColor='rgb('+avgDark+')';
+  if(cr) cr.style.background='rgb('+avgDark+')';
+
+  /* Text box tint */
+  var tbg=card.querySelector('.lg-card-textbg');
+  if(tbg){
+    if(gradColors.length===1){
+      tbg.style.background='rgba('+colorRGB[gradColors[0]]+',0.24)';
+    } else {
+      var hStops=gradColors.map(function(n,i){var c=colorRGB[n];return 'rgba('+c+',0.24) '+Math.round(i/(gradColors.length-1)*100)+'%';});
+      tbg.style.background='linear-gradient(135deg,'+hStops.join(',')+')';
+    }
+  }
+
+  /* Flavor overlay: solid midpoint color, vertical fade */
+  var overlay=card.querySelector('.lg-card-overlay');
+  var rarEl=card.querySelector('.lg-card-rarity');
+  if(overlay){
+    overlay.style.background='linear-gradient(to bottom, transparent 0%, rgb('+mid+') 25%, rgb('+mid+') 75%, transparent 100%)';
+    if(rarEl){
+  rarEl.style.color='#fff';
+  var rText=rarEl.textContent.trim();
+  if(rText){
+    var ra=document.createElement('a');
+    ra.href='/Games+The_Ledge+Ledge_Card_Game+Rarity+'+rText;
+    ra.textContent=rText;
+    ra.style.color='#fff';
+    ra.style.textDecoration='none';
+    rarEl.innerHTML='';
+    rarEl.appendChild(ra);
+  }
+}
+  }
+
+  if(warning){
+    var warnC=document.querySelector('.lg-card-warn-container');
+    if(warnC){var wd=document.createElement('div');wd.className='lg-card-color-warn';wd.textContent='\u26a0 '+warning;warnC.appendChild(wd);}
+  }
+
+  /* === Variable Resolver === */
+  var rules=card.querySelector('.lg-card-rules');if(!rules) return;
+  var costEl=card.querySelector('.lg-card-cost'),darkEl=card.querySelector('.lg-card-dark'),lightEl=card.querySelector('.lg-card-light'),nameEl=card.querySelector('.lg-card-name'),toneEl=card.querySelector('.lg-card-energy-tone');
+  var ec=costEl?costEl.textContent.trim():'???',dv=darkEl?darkEl.textContent.trim():'???',lv=lightEl?lightEl.textContent.trim():'???',cn=nameEl?nameEl.textContent.trim():'???',cc=names.join(', '),r=rarEl?rarEl.textContent.trim():'???',et=toneEl?toneEl.textContent.trim():'any';
+  var ecNum=parseVal(ec),s=(ecNum>0)?Math.round(Math.log10(ecNum)).toString():'0',sv=renderNotation(Math.pow(10,parseInt(s)));
+  var varMap={'energy_cost':ec,'ec':ec,'dark_value':dv,'dv':dv,'light_value':lv,'lv':lv,'scale':s,'s':s,'scale_value':sv,'sv':sv,'card_name':cn,'cn':cn,'card_color':cc,'cc':cc,'rarity':r,'r':r,'energy_tone':et,'et':et};
+  var html=rules.innerHTML;Object.keys(varMap).forEach(function(key){html=html.replace(new RegExp('%'+key+'%','g'),varMap[key]);});rules.innerHTML=html;
+/* === Rules Text Paragraph Merger ===
+   Decko wraps inclusions in nested div>p structures. This flattens
+   everything into flowing paragraphs, only breaking before <strong>
+   keyword headers (e.g. "Wild Energy Source"). */
+(function(){
+  /* Collect all inline/text content in DOM order, marking <strong> boundaries */
+  var fragments=[];
+  function walk(node){
+    if(node.nodeType===3){
+      /* Text node */
+      var t=node.textContent;
+      if(t.trim()) fragments.push({type:'text',html:t});
+      return;
+    }
+    if(node.nodeType!==1) return;
+    var tag=node.tagName;
+    if(tag==='STRONG'){
+      fragments.push({type:'keyword',html:node.outerHTML});
+      return;
+    }
+    if(tag==='A'||tag==='EM'||tag==='SPAN'||tag==='B'||tag==='I'){
+      fragments.push({type:'inline',html:node.outerHTML});
+      return;
+    }
+    /* For block elements (div, p, card-slot wrappers), recurse into children */
+    for(var ch=node.firstChild;ch;ch=ch.nextSibling) walk(ch);
+  }
+  walk(rules);
+
+  if(fragments.length===0) return;
+
+  /* Rebuild: start a new paragraph, break only before keyword headers */
+  var paragraphs=[];
+  var current='';
+  for(var fi=0;fi<fragments.length;fi++){
+    var f=fragments[fi];
+    if(f.type==='keyword' && current.trim()){
+      paragraphs.push(current);
+      current='';
+    }
+    if(current && f.type==='text'){
+      /* Add space between merged fragments if needed */
+      var last=current.slice(-1);
+      var first=f.html.charAt(0);
+      if(last!==' ' && last!=='\n' && first!==' ') current+=' ';
+    }
+    current+=f.html;
+  }
+  if(current.trim()) paragraphs.push(current);
+
+  /* Replace rules content with clean paragraphs */
+  rules.innerHTML=paragraphs.map(function(p){return '<p>'+p.trim()+'</p>';}).join('');
+})();
+
+
+  /* === Tags Post-Processor === */
+  var tagsC=document.querySelector('.lg-card-tags-container');
+  if(tagsC){
+    var tagItems=tagsC.querySelectorAll('.pointer-item');
+    var tagDiv=document.createElement('div');
+    tagDiv.className='lg-card-tags';
+    if(tagItems.length>0){
+      for(var j=0;j<tagItems.length;j++){
+        var fullName=tagItems[j].textContent.trim();
+        var parts=fullName.split('+');
+        var shortName=parts[parts.length-1].trim();
+        var a=document.createElement('a');
+        a.className='lg-card-tag';
+        a.textContent=shortName.charAt(0).toUpperCase()+shortName.slice(1);
+        a.href='/'+fullName.split('+').map(function(p){return p.trim().charAt(0).toUpperCase()+p.trim().slice(1);}).join('+').replace(/ /g,'_');
+        tagDiv.appendChild(a);
+      }
+    } else {
+      var rawText=tagsC.textContent.trim();
+      if(rawText){
+        var lines=rawText.split(/\n/).map(function(l){return l.trim();}).filter(function(l){return l.length>0;});
+        lines.forEach(function(line){
+          var parts=line.split('+');
+          var shortName=parts[parts.length-1].trim();
+          var a=document.createElement('a');
+          a.className='lg-card-tag';
+          a.textContent=shortName.charAt(0).toUpperCase()+shortName.slice(1);
+          a.href='/'+line.split('+').map(function(p){return p.trim().charAt(0).toUpperCase()+p.trim().slice(1);}).join('+').replace(/ /g,'_');
+          tagDiv.appendChild(a);
+        });
+      }
+    }
+    if(tagDiv.children.length>0){tagsC.innerHTML='';tagsC.appendChild(tagDiv);}
+  }
+})();
+</script>
+<p>{{+notes|closed;title:Designer Notes}}</p>

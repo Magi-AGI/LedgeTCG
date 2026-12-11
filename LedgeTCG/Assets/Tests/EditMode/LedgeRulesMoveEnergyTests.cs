@@ -29,7 +29,8 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(
                 0, Tone.Light, new LedgePosition(0, 4)));
 
-            var stack = s.GetSpaceAt(new LedgePosition(0, 4)).Energy;
+            // v10: the token lands on the CARD standing there.
+            var stack = s.TopCardEnergyAt(new LedgePosition(0, 4));
             Assert.AreEqual(1, stack.LightCount);
             Assert.AreEqual(0, stack.DarkCount);
             Assert.AreEqual(Tone.Light, stack.BottomTone);
@@ -44,7 +45,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
             LedgeRules.Apply(s, new LedgeMoveEnergyAction(
                 0, Tone.Dark, new LedgePosition(0, 4)));
 
-            var stack = s.GetSpaceAt(new LedgePosition(0, 4)).Energy;
+            var stack = s.TopCardEnergyAt(new LedgePosition(0, 4));
             Assert.IsTrue(stack.IsEmpty);
             Assert.IsNull(stack.BottomTone);
         }

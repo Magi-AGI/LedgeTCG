@@ -28,6 +28,20 @@ namespace Magi.LedgeTCG.UI
         public const float CardWorldWidth = LedgeCardView.WidthUnits;
         public const float CardWorldHeight = LedgeCardView.HeightUnits;
 
+        /// ONE scale for both axes: the largest factor that still fits a
+        /// 350x490 face inside the board card's world footprint.
+        ///
+        /// This used to be two factors — CardWorldWidth/LogicalWidth on X and
+        /// CardWorldHeight/LogicalHeight on Y. Those are 0.002229 and
+        /// 0.001633, a 1.365x mismatch, so every glyph and every bar on the
+        /// face came out stretched ~36% horizontally. A real printed card is
+        /// 0.714 wide-to-tall; the board card is 0.975. Stretching the face to
+        /// fill the card is what produced that, so the face is LETTERBOXED
+        /// into the card instead: correct proportions, a margin of bare card
+        /// either side. Legibility, not coverage, is the point.
+        public static readonly float FaceScale = Mathf.Min(
+            CardWorldWidth / LogicalWidth, CardWorldHeight / LogicalHeight);
+
         private Canvas canvas;
         private Sprite artSprite;
         private readonly List<Texture2D> ownedTextures = new();
@@ -54,10 +68,15 @@ namespace Magi.LedgeTCG.UI
         {
             var canvasGo = new GameObject("FaceCanvas");
             canvasGo.transform.SetParent(transform, false);
-            canvasGo.transform.localRotation = Quaternion.FromToRotation(Vector3.forward, Vector3.up);
+            // Flat on the table and READABLE from above. Fixed alongside the
+            // other three mirror sites. This path is LIVE as of v7:
+            // LedgeFightDemo now narrows bakedHtml to the .lg-card fragment
+            // (LedgeCardFaceHtml) instead of blanking it, so seated imported
+            // cards render real faces. See LedgeWorldTextOrientation.
+            canvasGo.transform.localRotation = LedgeWorldTextOrientation.Flat;
             canvasGo.transform.localPosition = new Vector3(0f, 0.003f, 0f);
-            canvasGo.transform.localScale = new Vector3(
-                CardWorldWidth / LogicalWidth, CardWorldHeight / LogicalHeight, 1f);
+            // Uniform on both axes — see FaceScale.
+            canvasGo.transform.localScale = new Vector3(FaceScale, FaceScale, 1f);
 
             canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
@@ -108,10 +127,10 @@ namespace Magi.LedgeTCG.UI
             var costNode = FindByClass(new[] { node }, costClass);
             if (nameNode != null)
                 CreateText("Name", bar, new Rect(12, 0, LogicalWidth - 120, height),
-                    InnerText(nameNode), 15, TextAlignmentOptions.Left, bold: true);
+                    InnerText(nameNode), 19, TextAlignmentOptions.Left, bold: true);
             if (costNode != null)
                 CreateText("Cost", bar, new Rect(LogicalWidth - 60 - 12, 0, 60, height),
-                    InnerText(costNode), 14, TextAlignmentOptions.Right, bold: true);
+                    InnerText(costNode), 18, TextAlignmentOptions.Right, bold: true);
         }
 
         private void BuildArtbox(HtmlNode _)
@@ -173,15 +192,17 @@ namespace Magi.LedgeTCG.UI
             var dark = FindByClass(new[] { node }, "lg-card-dark");
             var info = FindByClass(new[] { node }, "lg-card-colorinfo");
             var light = FindByClass(new[] { node }, "lg-card-light");
+            // Light/Dark are the two values Lake reads at a glance, so they
+            // get the biggest type on the face and the full height of the bar.
             if (dark != null)
-                CreateBadge("Dark", bar, new Rect(10, 4, 40, 20),
+                CreateBadge("Dark", bar, new Rect(8, 2, 52, 24),
                     InnerText(dark), new Color(0.133f, 0.133f, 0.133f, 1f), Color.white);
             if (light != null)
-                CreateBadge("Light", bar, new Rect(LogicalWidth - 50, 4, 40, 20),
+                CreateBadge("Light", bar, new Rect(LogicalWidth - 60, 2, 52, 24),
                     InnerText(light), Color.white, new Color(0.067f, 0.067f, 0.067f, 1f));
             if (info != null)
-                CreateText("ColorInfo", bar, new Rect(60, 4, LogicalWidth - 120, 20),
-                    InnerText(info), 11, TextAlignmentOptions.Center, bold: true,
+                CreateText("ColorInfo", bar, new Rect(66, 2, LogicalWidth - 132, 24),
+                    InnerText(info), 14, TextAlignmentOptions.Center, bold: true,
                     color: new Color(1f, 1f, 1f, 0.9f));
         }
 
@@ -237,7 +258,7 @@ namespace Magi.LedgeTCG.UI
         {
             var rt = CreateImage(name, parent, r, bg);
             CreateText(name + "Text", rt, new Rect(0, 0, r.width, r.height),
-                text, 13, TextAlignmentOptions.Center, bold: true, color: fg);
+                text, 17, TextAlignmentOptions.Center, bold: true, color: fg);
             return rt;
         }
 

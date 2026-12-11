@@ -12,10 +12,13 @@ namespace Magi.LedgeTCG
     ///   Up / Down      — the orientation ladder
     ///   Over / Under   — physical, stack position within a space
     ///
-    /// Only Up and Down are implemented in this slice. The rest are named so
-    /// the vocabulary is complete and callers can be written against it, but
-    /// LedgeRules throws NotSupportedException rather than silently doing
-    /// nothing — an unimplemented move must not look like a legal one.
+    /// Implemented: Up and Down (CP007), and since v9 the four PLANAR
+    /// directions In / Out / Left / Right as a one-hex step to an empty
+    /// touching hex on the card's own board (LedgeMovement). A planar step
+    /// names its destination hex, because a hex has six neighbours and only
+    /// four planar names. Over and Under (stacking) are still unimplemented:
+    /// LedgeRules throws NotSupportedException for them rather than silently
+    /// doing nothing — an unimplemented move must not look like a legal one.
     public enum LedgeMoveDirection
     {
         In = 0,
@@ -56,12 +59,37 @@ namespace Magi.LedgeTCG
         public LedgeCardId CardId { get; }
         public LedgeMoveDirection Direction { get; }
 
+        /// v9: the hex a PLANAR step (In/Out/Left/Right) moves into. Null for
+        /// the orientation directions, which never leave the card's hex.
+        ///
+        /// Required for a planar step, because a hex has six neighbours and
+        /// only four planar names (the two diagonals ahead are both In, the
+        /// two behind both Out). LedgeRules checks that the destination is a
+        /// legal step (LedgeMovement) AND that it really lies in `Direction`,
+        /// so the name and the hex cannot disagree.
+        public LedgePosition? Destination { get; }
+
         public LedgeMoveCardAction(
             int playerIndex, LedgeCardId cardId, LedgeMoveDirection direction)
             : base(playerIndex)
         {
             CardId = cardId;
             Direction = direction;
+        }
+
+        /// A planar step to `destination` (v9). `direction` must be one of
+        /// In/Out/Left/Right — the orientation and stack directions never take
+        /// a destination, so pairing one with a hex is a malformed action.
+        public LedgeMoveCardAction(
+            int playerIndex, LedgeCardId cardId, LedgeMoveDirection direction,
+            LedgePosition destination)
+            : this(playerIndex, cardId, direction)
+        {
+            if (!LedgeMovement.IsPlanar(direction))
+                throw new ArgumentException(
+                    $"Only planar directions (In/Out/Left/Right) take a destination; got {direction}",
+                    nameof(direction));
+            Destination = destination;
         }
     }
 }

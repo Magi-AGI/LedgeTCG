@@ -309,6 +309,10 @@ namespace Magi.LedgeTCG.Tests.EditMode
             // Scale is authored on the encounter, never derived from cards.
             var target = MakeCard("Embersprite");
             target.light = 1000;
+            // v10: a Fight hits for the attacker's printed Dark; 1000 is one
+            // counter at Scale 3.
+            var attackerCard = MakeCard("Attacker");
+            attackerCard.dark = 1000;
 
             var scenario = BuildMinimalScenario(s =>
             {
@@ -317,7 +321,7 @@ namespace Magi.LedgeTCG.Tests.EditMode
                 {
                     new()
                     {
-                        card = MakeCard("Attacker"), ownerIndex = 0, zoneId = 0, spaceId = 7,
+                        card = attackerCard, ownerIndex = 0, zoneId = 0, spaceId = 7,
                         orientation = LedgeOrientation.FaceUpUpright,
                     },
                     new()
